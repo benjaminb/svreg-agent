@@ -13,11 +13,14 @@
 # Task names in commands and folders: ego_umaze and ego_medium are the paper's
 # first-person (egocentric) mazes, umaze and medium the top-down ones.
 #
-# Sections: 0 setup, 1 smoke test, 2 paper reproduction, 3 PVReg tuning,
-#           4 PVReg on every paper task, 5 gap-10 ablation, 6 result tables
+# The comparison: VICReg, SIGReg, SVReg and PVReg on the paper's 7 tasks, hard goals on the
+# mazes. SVReg and PVReg are run here; VICReg and SIGReg are the paper's published numbers.
+#
+# Sections: 0 setup, 1 smoke test, 2 SVReg on every paper task, 3 PVReg tuning,
+#           4 PVReg on every paper task, 5 result tables
 #
 # Success rates are "final_eval/success_rate" in each planning run's logs.json, between
-# 0 and 1; section 6 prints them as percentages. The W&B project is "pvreg" in your
+# 0 and 1; section 5 prints them as percentages. The W&B project is "pvreg" in your
 # default entity. Slurm logs are in outputs/slurm/. Time limits are loose guesses.
 # Every training command uses seeds 0 1 2; the paper used six (training.seed=0,1,2,3,4,5
 # in the training command and +train_seed=0,1,2,3,4,5 in the planning command).
@@ -51,7 +54,7 @@ bin/ja data fetch pusht_noise --repo jepa-agent/pusht_dinowm_noise
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
-# EXPERIMENT  PVReg on Cube, batch 64, gap 10, 200 steps: the most GPU memory of any run here
+# EXPERIMENT  PVReg on Cube, batch 64, 200 steps: the most GPU memory of any run here
 # COMPARES TO nothing; it passes if checkpoints/model_latest.pt exists afterwards
 # NEEDS       nothing
 # RESULTS     outputs/smoke/cube_pvreg/
@@ -61,14 +64,13 @@ bin/ja data fetch pusht_noise --repo jepa-agent/pusht_dinowm_noise
 bin/ja submit --gres=gpu:1 -t 1:00:00 -- \
     python projects/svreg/train.py --config-name=paper/cube/pvreg \
     training.max_steps=200 hydra.run.dir=outputs/smoke/cube_pvreg \
-    model.objective.losses.pvreg.gap=10 \
     wandb.name=smoke/cube_pvreg wandb.mode=online wandb.entity=null wandb.project=pvreg
 
 # ==============================================================================
-# 2. PAPER REPRODUCTION
-# Every setting of the paper's tables that this repo can train. Each training command is
-# followed by the planning command for its checkpoints. Check first-person U-maze SVReg
-# (hard goals) against the paper before trusting any PVReg comparison.
+# 2. SVREG ON EVERY PAPER TASK
+# The paper's own settings, rerun here to check that this setup reproduces its numbers. If it
+# does not, the paper's VICReg and SIGReg numbers in section 5 are no fair comparison either.
+# Each training command is followed by the planning command for its checkpoints.
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -82,7 +84,7 @@ bin/ja submit --gres=gpu:1 -t 1:00:00 -- \
 #               metrics.train.jsonl           running-mean losses
 #               metrics.steps.jsonl           per-step diagnostics
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/train.py --config-name=paper/ego_umaze/svreg_hard \
     training.seed=0,1,2 \
     dataset.data_path=hf://jepa-agent/point_maze_ego_umaze_unique@331e082a8c586ca137235b9283aad45b2c95ac12 \
@@ -96,7 +98,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/ego_umaze/svreg_hard/seed{0,1,2}/plan_ego_umaze_hard/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_ego_umaze_hard \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -105,114 +107,6 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
     'hydra.run.dir=${run}/plan_ego_umaze_hard/seed${seed}' \
     dataset.data_path=hf://jepa-agent/point_maze_ego_umaze_unique@331e082a8c586ca137235b9283aad45b2c95ac12 \
     'wandb.name=paper/ego_umaze/svreg_hard/seed${train_seed}/plan_ego_umaze_hard/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train SVReg on first-person U-maze, the setting for easy goals
-#             lambda 10, encoder lr 1e-4, 10k steps
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO paper: 98.2 +/- 0.8 % success, easy goals, after planning
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/ego_umaze/svreg_easy/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/ego_umaze/svreg_easy \
-    training.seed=0,1,2 \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_umaze_unique@331e082a8c586ca137235b9283aad45b2c95ac12 \
-    'wandb.name=paper/ego_umaze/svreg_easy/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with SVReg on first-person U-maze, easy goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 98.2 +/- 0.8 % success
-# NEEDS       the training command above
-# RESULTS     outputs/svreg/paper/ego_umaze/svreg_easy/seed{0,1,2}/plan_ego_umaze_easy/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_ego_umaze_easy \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/ego_umaze/svreg_easy/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_ego_umaze_easy/seed${seed}' \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_umaze_unique@331e082a8c586ca137235b9283aad45b2c95ac12 \
-    'wandb.name=paper/ego_umaze/svreg_easy/seed${train_seed}/plan_ego_umaze_easy/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train Slow SVReg on first-person U-maze, the setting for hard goals
-#             lambda 10, encoder lr 5e-4, 10k steps, slow weight 1/lambda, gated predictor
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO paper: 95.6 +/- 1.4 % success, hard goals, after planning
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/ego_umaze/slow_svreg_hard/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/ego_umaze/slow_svreg_hard \
-    training.seed=0,1,2 \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_umaze_unique@331e082a8c586ca137235b9283aad45b2c95ac12 \
-    'wandb.name=paper/ego_umaze/slow_svreg_hard/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with Slow SVReg on first-person U-maze, hard goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 95.6 +/- 1.4 % success
-# NEEDS       the training command above
-# RESULTS     outputs/svreg/paper/ego_umaze/slow_svreg_hard/seed{0,1,2}/plan_ego_umaze_hard/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_ego_umaze_hard \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/ego_umaze/slow_svreg_hard/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_ego_umaze_hard/seed${seed}' \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_umaze_unique@331e082a8c586ca137235b9283aad45b2c95ac12 \
-    'wandb.name=paper/ego_umaze/slow_svreg_hard/seed${train_seed}/plan_ego_umaze_hard/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train Slow SVReg on first-person U-maze, the setting for easy goals
-#             lambda 10, encoder lr 1e-4, 10k steps, slow weight 1/lambda, gated predictor
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO paper: 99.7 +/- 0.6 % success, easy goals, after planning
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/ego_umaze/slow_svreg_easy/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/ego_umaze/slow_svreg_easy \
-    training.seed=0,1,2 \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_umaze_unique@331e082a8c586ca137235b9283aad45b2c95ac12 \
-    'wandb.name=paper/ego_umaze/slow_svreg_easy/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with Slow SVReg on first-person U-maze, easy goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 99.7 +/- 0.6 % success
-# NEEDS       the training command above
-# RESULTS     outputs/svreg/paper/ego_umaze/slow_svreg_easy/seed{0,1,2}/plan_ego_umaze_easy/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_ego_umaze_easy \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/ego_umaze/slow_svreg_easy/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_ego_umaze_easy/seed${seed}' \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_umaze_unique@331e082a8c586ca137235b9283aad45b2c95ac12 \
-    'wandb.name=paper/ego_umaze/slow_svreg_easy/seed${train_seed}/plan_ego_umaze_easy/seed${seed}' \
     wandb.mode=online wandb.entity=null wandb.project=pvreg
 
 # ------------------------------------------------------------------------------
@@ -226,7 +120,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 #               metrics.train.jsonl           running-mean losses
 #               metrics.steps.jsonl           per-step diagnostics
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/train.py --config-name=paper/ego_medium/svreg_hard \
     training.seed=0,1,2 \
     dataset.data_path=hf://jepa-agent/point_maze_ego_medium_unique@bd27bb63707e96b3d9d3899aa4f9e53dc39f2023 \
@@ -240,7 +134,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/ego_medium/svreg_hard/seed{0,1,2}/plan_ego_medium_hard/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_ego_medium_hard \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -249,114 +143,6 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
     'hydra.run.dir=${run}/plan_ego_medium_hard/seed${seed}' \
     dataset.data_path=hf://jepa-agent/point_maze_ego_medium_unique@bd27bb63707e96b3d9d3899aa4f9e53dc39f2023 \
     'wandb.name=paper/ego_medium/svreg_hard/seed${train_seed}/plan_ego_medium_hard/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train SVReg on first-person Medium maze, the setting for easy goals
-#             lambda 10, encoder lr 1e-4, 20k steps
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO paper: 97.0 +/- 0.7 % success, easy goals, after planning
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/ego_medium/svreg_easy/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/ego_medium/svreg_easy \
-    training.seed=0,1,2 \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_medium_unique@bd27bb63707e96b3d9d3899aa4f9e53dc39f2023 \
-    'wandb.name=paper/ego_medium/svreg_easy/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with SVReg on first-person Medium maze, easy goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 97.0 +/- 0.7 % success
-# NEEDS       the training command above
-# RESULTS     outputs/svreg/paper/ego_medium/svreg_easy/seed{0,1,2}/plan_ego_medium_easy/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_ego_medium_easy \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/ego_medium/svreg_easy/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_ego_medium_easy/seed${seed}' \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_medium_unique@bd27bb63707e96b3d9d3899aa4f9e53dc39f2023 \
-    'wandb.name=paper/ego_medium/svreg_easy/seed${train_seed}/plan_ego_medium_easy/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train Slow SVReg on first-person Medium maze, the setting for hard goals
-#             lambda 10, encoder lr 5e-4, 20k steps, slow weight 1/lambda, gated predictor
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO paper: 92.9 +/- 3.2 % success, hard goals, after planning
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/ego_medium/slow_svreg_hard/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/ego_medium/slow_svreg_hard \
-    training.seed=0,1,2 \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_medium_unique@bd27bb63707e96b3d9d3899aa4f9e53dc39f2023 \
-    'wandb.name=paper/ego_medium/slow_svreg_hard/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with Slow SVReg on first-person Medium maze, hard goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 92.9 +/- 3.2 % success
-# NEEDS       the training command above
-# RESULTS     outputs/svreg/paper/ego_medium/slow_svreg_hard/seed{0,1,2}/plan_ego_medium_hard/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_ego_medium_hard \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/ego_medium/slow_svreg_hard/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_ego_medium_hard/seed${seed}' \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_medium_unique@bd27bb63707e96b3d9d3899aa4f9e53dc39f2023 \
-    'wandb.name=paper/ego_medium/slow_svreg_hard/seed${train_seed}/plan_ego_medium_hard/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train Slow SVReg on first-person Medium maze, the setting for easy goals
-#             lambda 10, encoder lr 1e-4, 20k steps, slow weight 1/lambda, gated predictor
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO paper: 99.4 +/- 0.5 % success, easy goals, after planning
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/ego_medium/slow_svreg_easy/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/ego_medium/slow_svreg_easy \
-    training.seed=0,1,2 \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_medium_unique@bd27bb63707e96b3d9d3899aa4f9e53dc39f2023 \
-    'wandb.name=paper/ego_medium/slow_svreg_easy/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with Slow SVReg on first-person Medium maze, easy goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 99.4 +/- 0.5 % success
-# NEEDS       the training command above
-# RESULTS     outputs/svreg/paper/ego_medium/slow_svreg_easy/seed{0,1,2}/plan_ego_medium_easy/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_ego_medium_easy \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/ego_medium/slow_svreg_easy/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_ego_medium_easy/seed${seed}' \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_medium_unique@bd27bb63707e96b3d9d3899aa4f9e53dc39f2023 \
-    'wandb.name=paper/ego_medium/slow_svreg_easy/seed${train_seed}/plan_ego_medium_easy/seed${seed}' \
     wandb.mode=online wandb.entity=null wandb.project=pvreg
 
 # ------------------------------------------------------------------------------
@@ -370,7 +156,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 #               metrics.train.jsonl           running-mean losses
 #               metrics.steps.jsonl           per-step diagnostics
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/train.py --config-name=paper/umaze/svreg \
     training.seed=0,1,2 \
     'wandb.name=paper/umaze/svreg/seed${training.seed}' \
@@ -383,7 +169,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/umaze/svreg/seed{0,1,2}/plan_umaze/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_umaze \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -393,134 +179,6 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
     dataset._target_=jepa_agent.data.envs.point_maze.load_point_maze_packed_planning \
     dataset.data_path=hf://jepa-agent/svreg_point_maze_umaze_5k@0cd03cef8392c09344b862541e2fdd88d7400e35 \
     'wandb.name=paper/umaze/svreg/seed${train_seed}/plan_umaze/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train SVReg on top-down U-maze, the setting for easy goals
-#             lambda 10, encoder lr 5e-4, 10k steps
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO paper: 99.7 +/- 0.4 % success, easy goals, after planning
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/umaze/svreg_easy/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/umaze/svreg_easy \
-    training.seed=0,1,2 \
-    'wandb.name=paper/umaze/svreg_easy/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with SVReg on top-down U-maze, easy goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 99.7 +/- 0.4 % success
-# NEEDS       the training command above
-# RESULTS     outputs/svreg/paper/umaze/svreg_easy/seed{0,1,2}/plan_umaze_easy/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_umaze_easy \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/umaze/svreg_easy/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_umaze_easy/seed${seed}' \
-    dataset._target_=jepa_agent.data.envs.point_maze.load_point_maze_packed_planning \
-    dataset.data_path=hf://jepa-agent/svreg_point_maze_umaze_5k@0cd03cef8392c09344b862541e2fdd88d7400e35 \
-    'wandb.name=paper/umaze/svreg_easy/seed${train_seed}/plan_umaze_easy/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train Slow SVReg on top-down U-maze, the setting for hard and easy goals
-#             lambda 100, encoder lr 1e-4, 10k steps, slow weight 1/lambda, gated predictor
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO paper: 98.7 +/- 0.7 % success, hard goals, after planning
-#             paper: 99.7 +/- 0.4 % success, easy goals, after planning
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/umaze/slow_svreg/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/umaze/slow_svreg \
-    training.seed=0,1,2 \
-    'wandb.name=paper/umaze/slow_svreg/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with Slow SVReg on top-down U-maze, hard goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 98.7 +/- 0.7 % success
-# NEEDS       the training command above
-# RESULTS     outputs/svreg/paper/umaze/slow_svreg/seed{0,1,2}/plan_umaze/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_umaze \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/umaze/slow_svreg/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_umaze/seed${seed}' \
-    dataset._target_=jepa_agent.data.envs.point_maze.load_point_maze_packed_planning \
-    dataset.data_path=hf://jepa-agent/svreg_point_maze_umaze_5k@0cd03cef8392c09344b862541e2fdd88d7400e35 \
-    'wandb.name=paper/umaze/slow_svreg/seed${train_seed}/plan_umaze/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with Slow SVReg on top-down U-maze, easy goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 99.7 +/- 0.4 % success
-# NEEDS       the training command above
-# RESULTS     outputs/svreg/paper/umaze/slow_svreg/seed{0,1,2}/plan_umaze_easy/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_umaze_easy \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/umaze/slow_svreg/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_umaze_easy/seed${seed}' \
-    dataset._target_=jepa_agent.data.envs.point_maze.load_point_maze_packed_planning \
-    dataset.data_path=hf://jepa-agent/svreg_point_maze_umaze_5k@0cd03cef8392c09344b862541e2fdd88d7400e35 \
-    'wandb.name=paper/umaze/slow_svreg/seed${train_seed}/plan_umaze_easy/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train VICReg on top-down U-maze, the setting for hard goals
-#             lambda 1, encoder lr 1e-3, 10k steps
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO paper: 94.3 +/- 2.3 % success, hard goals, after planning
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/umaze/vicreg/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/umaze/vicreg \
-    training.seed=0,1,2 \
-    'wandb.name=paper/umaze/vicreg/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with VICReg on top-down U-maze, hard goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 94.3 +/- 2.3 % success
-# NEEDS       the training command above
-# RESULTS     outputs/svreg/paper/umaze/vicreg/seed{0,1,2}/plan_umaze/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_umaze \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/umaze/vicreg/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_umaze/seed${seed}' \
-    dataset._target_=jepa_agent.data.envs.point_maze.load_point_maze_packed_planning \
-    dataset.data_path=hf://jepa-agent/svreg_point_maze_umaze_5k@0cd03cef8392c09344b862541e2fdd88d7400e35 \
-    'wandb.name=paper/umaze/vicreg/seed${train_seed}/plan_umaze/seed${seed}' \
     wandb.mode=online wandb.entity=null wandb.project=pvreg
 
 # ------------------------------------------------------------------------------
@@ -534,7 +192,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 #               metrics.train.jsonl           running-mean losses
 #               metrics.steps.jsonl           per-step diagnostics
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/train.py --config-name=paper/medium/svreg \
     training.seed=0,1,2 \
     'wandb.name=paper/medium/svreg/seed${training.seed}' \
@@ -547,7 +205,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/medium/svreg/seed{0,1,2}/plan_medium/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_medium \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -557,150 +215,6 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
     dataset._target_=jepa_agent.data.envs.point_maze.load_point_maze_packed_planning \
     dataset.data_path=hf://jepa-agent/svreg_point_maze_medium_20k@3d273d3b63c964c2bdc6d91c479b9d7adf08a32d \
     'wandb.name=paper/medium/svreg/seed${train_seed}/plan_medium/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train SVReg on top-down Medium maze, the setting for easy goals
-#             lambda 100, encoder lr 1e-4, 20k steps
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO paper: 98.0 +/- 1.3 % success, easy goals, after planning
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/medium/svreg_easy/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/medium/svreg_easy \
-    training.seed=0,1,2 \
-    'wandb.name=paper/medium/svreg_easy/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with SVReg on top-down Medium maze, easy goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 98.0 +/- 1.3 % success
-# NEEDS       the training command above
-# RESULTS     outputs/svreg/paper/medium/svreg_easy/seed{0,1,2}/plan_medium_easy/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_medium_easy \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/medium/svreg_easy/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_medium_easy/seed${seed}' \
-    dataset._target_=jepa_agent.data.envs.point_maze.load_point_maze_packed_planning \
-    dataset.data_path=hf://jepa-agent/svreg_point_maze_medium_20k@3d273d3b63c964c2bdc6d91c479b9d7adf08a32d \
-    'wandb.name=paper/medium/svreg_easy/seed${train_seed}/plan_medium_easy/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train Slow SVReg on top-down Medium maze, the setting for hard goals
-#             lambda 10, encoder lr 1e-3, 20k steps, slow weight 1/lambda, gated predictor
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO paper: 84.7 +/- 2.7 % success, hard goals, after planning
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/medium/slow_svreg/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/medium/slow_svreg \
-    training.seed=0,1,2 \
-    'wandb.name=paper/medium/slow_svreg/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with Slow SVReg on top-down Medium maze, hard goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 84.7 +/- 2.7 % success
-# NEEDS       the training command above
-# RESULTS     outputs/svreg/paper/medium/slow_svreg/seed{0,1,2}/plan_medium/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_medium \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/medium/slow_svreg/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_medium/seed${seed}' \
-    dataset._target_=jepa_agent.data.envs.point_maze.load_point_maze_packed_planning \
-    dataset.data_path=hf://jepa-agent/svreg_point_maze_medium_20k@3d273d3b63c964c2bdc6d91c479b9d7adf08a32d \
-    'wandb.name=paper/medium/slow_svreg/seed${train_seed}/plan_medium/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train Slow SVReg on top-down Medium maze, the setting for easy goals
-#             lambda 10, encoder lr 1e-5, 20k steps, slow weight 1/lambda, gated predictor
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO paper: 97.9 +/- 0.8 % success, easy goals, after planning
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/medium/slow_svreg_easy/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/medium/slow_svreg_easy \
-    training.seed=0,1,2 \
-    'wandb.name=paper/medium/slow_svreg_easy/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with Slow SVReg on top-down Medium maze, easy goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 97.9 +/- 0.8 % success
-# NEEDS       the training command above
-# RESULTS     outputs/svreg/paper/medium/slow_svreg_easy/seed{0,1,2}/plan_medium_easy/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_medium_easy \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/medium/slow_svreg_easy/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_medium_easy/seed${seed}' \
-    dataset._target_=jepa_agent.data.envs.point_maze.load_point_maze_packed_planning \
-    dataset.data_path=hf://jepa-agent/svreg_point_maze_medium_20k@3d273d3b63c964c2bdc6d91c479b9d7adf08a32d \
-    'wandb.name=paper/medium/slow_svreg_easy/seed${train_seed}/plan_medium_easy/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train VICReg on top-down Medium maze, the setting for hard goals
-#             lambda 0.1, encoder lr 1e-4, 20k steps
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO paper: 77.2 +/- 2.3 % success, hard goals, after planning
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/medium/vicreg/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/medium/vicreg \
-    training.seed=0,1,2 \
-    'wandb.name=paper/medium/vicreg/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with VICReg on top-down Medium maze, hard goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 77.2 +/- 2.3 % success
-# NEEDS       the training command above
-# RESULTS     outputs/svreg/paper/medium/vicreg/seed{0,1,2}/plan_medium/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_medium \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/medium/vicreg/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_medium/seed${seed}' \
-    dataset._target_=jepa_agent.data.envs.point_maze.load_point_maze_packed_planning \
-    dataset.data_path=hf://jepa-agent/svreg_point_maze_medium_20k@3d273d3b63c964c2bdc6d91c479b9d7adf08a32d \
-    'wandb.name=paper/medium/vicreg/seed${train_seed}/plan_medium/seed${seed}' \
     wandb.mode=online wandb.entity=null wandb.project=pvreg
 
 # ------------------------------------------------------------------------------
@@ -728,7 +242,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/pusht/svreg/seed{0,1,2}/plan_pusht/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_pusht \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -736,76 +250,6 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
     'ckpt_path=${run}/checkpoints/model_latest.pt' \
     'hydra.run.dir=${run}/plan_pusht/seed${seed}' \
     'wandb.name=paper/pusht/svreg/seed${train_seed}/plan_pusht/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train Slow SVReg on PushT
-#             lambda 100, encoder lr 1e-4, 50k steps, slow weight 1/lambda, gated predictor
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO paper: 87.3 +/- 3.8 % success, after planning
-# NEEDS       smoke test passed
-#             PushT data fetched (section 0)
-# RESULTS     outputs/svreg/paper/pusht/slow_svreg/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/pusht/slow_svreg \
-    training.seed=0,1,2 \
-    'wandb.name=paper/pusht/slow_svreg/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with Slow SVReg on PushT
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 87.3 +/- 3.8 % success
-# NEEDS       the training command above
-# RESULTS     outputs/svreg/paper/pusht/slow_svreg/seed{0,1,2}/plan_pusht/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_pusht \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/pusht/slow_svreg/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_pusht/seed${seed}' \
-    'wandb.name=paper/pusht/slow_svreg/seed${train_seed}/plan_pusht/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train VICReg on PushT
-#             lambda 1, encoder lr 1e-5, 50k steps
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO paper: 55.0 +/- 3.6 % success, after planning
-# NEEDS       smoke test passed
-#             PushT data fetched (section 0)
-# RESULTS     outputs/svreg/paper/pusht/vicreg/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/pusht/vicreg \
-    training.seed=0,1,2 \
-    'wandb.name=paper/pusht/vicreg/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with VICReg on PushT
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 55.0 +/- 3.6 % success
-# NEEDS       the training command above
-# RESULTS     outputs/svreg/paper/pusht/vicreg/seed{0,1,2}/plan_pusht/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_pusht \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/pusht/vicreg/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_pusht/seed${seed}' \
-    'wandb.name=paper/pusht/vicreg/seed${train_seed}/plan_pusht/seed${seed}' \
     wandb.mode=online wandb.entity=null wandb.project=pvreg
 
 # ------------------------------------------------------------------------------
@@ -828,11 +272,11 @@ bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
 # ------------------------------------------------------------------------------
 # EXPERIMENT  Plan with SVReg on Cube
 #             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 76.9 +/- 8.8 % on all goals, 62.9 +/- 13.1 % on goals of at least 4 cm (section 6)
+# COMPARES TO paper: 76.9 +/- 8.8 % on all goals, 62.9 +/- 13.1 % on goals of at least 4 cm (section 5)
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/cube/svreg/seed{0,1,2}/plan_cube/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_cube \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -840,40 +284,6 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
     'ckpt_path=${run}/checkpoints/model_latest.pt' \
     'hydra.run.dir=${run}/plan_cube/seed${seed}' \
     'wandb.name=paper/cube/svreg/seed${train_seed}/plan_cube/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train Slow SVReg on Cube
-#             lambda 30, encoder lr 1e-4, 50k, batch 64 steps, slow weight 1/lambda, gated predictor
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO paper: 89.1 +/- 1.6 % success, after planning
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/cube/slow_svreg/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/cube/slow_svreg \
-    training.seed=0,1,2 \
-    'wandb.name=paper/cube/slow_svreg/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with Slow SVReg on Cube
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 89.1 +/- 1.6 % on all goals, 81.9 +/- 2.5 % on goals of at least 4 cm (section 6)
-# NEEDS       the training command above
-# RESULTS     outputs/svreg/paper/cube/slow_svreg/seed{0,1,2}/plan_cube/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_cube \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/cube/slow_svreg/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_cube/seed${seed}' \
-    'wandb.name=paper/cube/slow_svreg/seed${train_seed}/plan_cube/seed${seed}' \
     wandb.mode=online wandb.entity=null wandb.project=pvreg
 
 # ------------------------------------------------------------------------------
@@ -900,7 +310,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/reacher/svreg/seed{0,1,2}/plan_reacher/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_reacher \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -908,40 +318,6 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
     'ckpt_path=${run}/checkpoints/model_latest.pt' \
     'hydra.run.dir=${run}/plan_reacher/seed${seed}' \
     'wandb.name=paper/reacher/svreg/seed${train_seed}/plan_reacher/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train Slow SVReg on Reacher
-#             lambda 1, encoder lr 1e-5, 50k steps, slow weight 1/lambda, gated predictor
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO paper: 99.6 +/- 0.4 % success, after planning
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/reacher/slow_svreg/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/reacher/slow_svreg \
-    training.seed=0,1,2 \
-    'wandb.name=paper/reacher/slow_svreg/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with Slow SVReg on Reacher
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO paper: 99.6 +/- 0.4 % success
-# NEEDS       the training command above
-# RESULTS     outputs/svreg/paper/reacher/slow_svreg/seed{0,1,2}/plan_reacher/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_reacher \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/reacher/slow_svreg/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_reacher/seed${seed}' \
-    'wandb.name=paper/reacher/slow_svreg/seed${train_seed}/plan_reacher/seed${seed}' \
     wandb.mode=online wandb.entity=null wandb.project=pvreg
 
 # ==============================================================================
@@ -968,7 +344,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 #               metrics.train.jsonl           running-mean losses
 #               metrics.steps.jsonl           per-step diagnostics
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/train.py --config-name=paper/ego_umaze/pvreg \
     training.encoder_lr=0.0001,0.0005 \
     model.objective.losses.pvreg.weight=1,10,100 \
@@ -984,9 +360,9 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 # COMPARES TO each other: the best lr, lambda and gap go into section 4
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/ego_umaze/pvreg/lr{0.0001,0.0005}_lam{1,10,100}_gap{1,3}/seed0/tune_plan_ego_umaze_hard/seed7/logs.json
-#             table: section 6
+#             table: section 5
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_ego_umaze_hard \
     +lr=0.0001,0.0005 +lam=1,10,100 +gap=1,3 \
     seed=7 \
@@ -1008,7 +384,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 #               metrics.train.jsonl           running-mean losses
 #               metrics.steps.jsonl           per-step diagnostics
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/train.py --config-name=paper/ego_medium/pvreg \
     training.encoder_lr=0.0001,0.0005 \
     model.objective.losses.pvreg.weight=1,10,100 \
@@ -1024,9 +400,9 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 # COMPARES TO each other: the best lr, lambda and gap go into section 4
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/ego_medium/pvreg/lr{0.0001,0.0005}_lam{1,10,100}_gap{1,3}/seed0/tune_plan_ego_medium_hard/seed7/logs.json
-#             table: section 6
+#             table: section 5
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_ego_medium_hard \
     +lr=0.0001,0.0005 +lam=1,10,100 +gap=1,3 \
     seed=7 \
@@ -1048,7 +424,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 #               metrics.train.jsonl           running-mean losses
 #               metrics.steps.jsonl           per-step diagnostics
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/train.py --config-name=paper/umaze/pvreg \
     training.encoder_lr=0.0001,0.0005 \
     model.objective.losses.pvreg.weight=1,10,100 \
@@ -1063,9 +439,9 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 # COMPARES TO each other: the best lr, lambda and gap go into section 4
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/umaze/pvreg/lr{0.0001,0.0005}_lam{1,10,100}_gap{1,3}/seed0/tune_plan_umaze/seed7/logs.json
-#             table: section 6
+#             table: section 5
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_umaze \
     +lr=0.0001,0.0005 +lam=1,10,100 +gap=1,3 \
     seed=7 \
@@ -1089,7 +465,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 #               metrics.train.jsonl           running-mean losses
 #               metrics.steps.jsonl           per-step diagnostics
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/train.py --config-name=paper/medium/pvreg \
     training.encoder_lr=0.0001,0.0005 \
     model.objective.losses.pvreg.weight=1,10,100 \
@@ -1105,9 +481,9 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 # COMPARES TO each other: the best lr, lambda and gap go into section 4
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/medium/pvreg/lr{0.0001,0.0005}_lam{1,10,100}_gap{1,3}/seed0/tune_plan_medium/seed7/logs.json
-#             table: section 6
+#             table: section 5
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_medium \
     +lr=0.0001,0.0005 +lam=1,10,100 +gap=1,3 \
     seed=7 \
@@ -1147,9 +523,9 @@ bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
 # COMPARES TO each other: the best lr, lambda and gap go into section 4
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/pusht/pvreg/lr{0.0001,0.0005}_lam{1,10,100}_gap{1,3}/seed0/tune_plan_pusht/seed7/logs.json
-#             table: section 6
+#             table: section 5
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_pusht \
     +lr=0.0001,0.0005 +lam=1,10,100 +gap=1,3 \
     seed=7 \
@@ -1185,9 +561,9 @@ bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
 # COMPARES TO each other: the best lr, lambda and gap go into section 4
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/cube/pvreg/lr{0.0001,0.0005}_lam{1,10,100}_gap{1,3}/seed0/tune_plan_cube/seed7/logs.json
-#             table: section 6
+#             table: section 5
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_cube \
     +lr=0.0001,0.0005 +lam=1,10,100 +gap=1,3 \
     seed=7 \
@@ -1223,9 +599,9 @@ bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
 # COMPARES TO each other: the best lr, lambda and gap go into section 4
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/reacher/pvreg/lr{0.0001,0.0005}_lam{1,10,100}_gap{1,3}/seed0/tune_plan_reacher/seed7/logs.json
-#             table: section 6
+#             table: section 5
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_reacher \
     +lr=0.0001,0.0005 +lam=1,10,100 +gap=1,3 \
     seed=7 \
@@ -1254,7 +630,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 #               metrics.train.jsonl           running-mean losses
 #               metrics.steps.jsonl           per-step diagnostics
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/train.py --config-name=paper/ego_umaze/pvreg \
     training.encoder_lr=0.0005 \
     model.objective.losses.pvreg.weight=10 \
@@ -1271,7 +647,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 # NEEDS       the training command above for this task
 # RESULTS     outputs/svreg/paper/ego_umaze/pvreg/lr0.0005_lam10_gap3/seed{0,1,2}/plan_ego_umaze_hard/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_ego_umaze_hard \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -1280,25 +656,6 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
     'hydra.run.dir=${run}/plan_ego_umaze_hard/seed${seed}' \
     dataset.data_path=hf://jepa-agent/point_maze_ego_umaze_unique@331e082a8c586ca137235b9283aad45b2c95ac12 \
     'wandb.name=pvreg/ego_umaze/lr0.0005_lam10_gap3/seed${train_seed}/plan_ego_umaze_hard/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with PVReg on first-person U-maze, easy goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO SVReg: your outputs/svreg/paper/ego_umaze/svreg_easy runs; paper 98.2 +/- 0.8 %
-#             (PVReg is tuned on hard goals only; the paper tuned easy goals separately)
-# NEEDS       the training command above for this task
-# RESULTS     outputs/svreg/paper/ego_umaze/pvreg/lr0.0005_lam10_gap3/seed{0,1,2}/plan_ego_umaze_easy/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_ego_umaze_easy \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/ego_umaze/pvreg/lr0.0005_lam10_gap3/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_ego_umaze_easy/seed${seed}' \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_umaze_unique@331e082a8c586ca137235b9283aad45b2c95ac12 \
-    'wandb.name=pvreg/ego_umaze/lr0.0005_lam10_gap3/seed${train_seed}/plan_ego_umaze_easy/seed${seed}' \
     wandb.mode=online wandb.entity=null wandb.project=pvreg
 
 # ------------------------------------------------------------------------------
@@ -1313,7 +670,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 #               metrics.train.jsonl           running-mean losses
 #               metrics.steps.jsonl           per-step diagnostics
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/train.py --config-name=paper/ego_medium/pvreg \
     training.encoder_lr=0.0005 \
     model.objective.losses.pvreg.weight=10 \
@@ -1330,7 +687,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 # NEEDS       the training command above for this task
 # RESULTS     outputs/svreg/paper/ego_medium/pvreg/lr0.0005_lam10_gap3/seed{0,1,2}/plan_ego_medium_hard/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_ego_medium_hard \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -1339,25 +696,6 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
     'hydra.run.dir=${run}/plan_ego_medium_hard/seed${seed}' \
     dataset.data_path=hf://jepa-agent/point_maze_ego_medium_unique@bd27bb63707e96b3d9d3899aa4f9e53dc39f2023 \
     'wandb.name=pvreg/ego_medium/lr0.0005_lam10_gap3/seed${train_seed}/plan_ego_medium_hard/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with PVReg on first-person Medium maze, easy goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO SVReg: your outputs/svreg/paper/ego_medium/svreg_easy runs; paper 97.0 +/- 0.7 %
-#             (PVReg is tuned on hard goals only; the paper tuned easy goals separately)
-# NEEDS       the training command above for this task
-# RESULTS     outputs/svreg/paper/ego_medium/pvreg/lr0.0005_lam10_gap3/seed{0,1,2}/plan_ego_medium_easy/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_ego_medium_easy \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/ego_medium/pvreg/lr0.0005_lam10_gap3/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_ego_medium_easy/seed${seed}' \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_medium_unique@bd27bb63707e96b3d9d3899aa4f9e53dc39f2023 \
-    'wandb.name=pvreg/ego_medium/lr0.0005_lam10_gap3/seed${train_seed}/plan_ego_medium_easy/seed${seed}' \
     wandb.mode=online wandb.entity=null wandb.project=pvreg
 
 # ------------------------------------------------------------------------------
@@ -1372,7 +710,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 #               metrics.train.jsonl           running-mean losses
 #               metrics.steps.jsonl           per-step diagnostics
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/train.py --config-name=paper/umaze/pvreg \
     training.encoder_lr=0.0001 \
     model.objective.losses.pvreg.weight=10 \
@@ -1388,7 +726,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 # NEEDS       the training command above for this task
 # RESULTS     outputs/svreg/paper/umaze/pvreg/lr0.0001_lam10_gap3/seed{0,1,2}/plan_umaze/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_umaze \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -1398,26 +736,6 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
     dataset._target_=jepa_agent.data.envs.point_maze.load_point_maze_packed_planning \
     dataset.data_path=hf://jepa-agent/svreg_point_maze_umaze_5k@0cd03cef8392c09344b862541e2fdd88d7400e35 \
     'wandb.name=pvreg/umaze/lr0.0001_lam10_gap3/seed${train_seed}/plan_umaze/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with PVReg on top-down U-maze, easy goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO SVReg: your outputs/svreg/paper/umaze/svreg_easy runs; paper 99.7 +/- 0.4 %
-#             (PVReg is tuned on hard goals only; the paper tuned easy goals separately)
-# NEEDS       the training command above for this task
-# RESULTS     outputs/svreg/paper/umaze/pvreg/lr0.0001_lam10_gap3/seed{0,1,2}/plan_umaze_easy/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_umaze_easy \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/umaze/pvreg/lr0.0001_lam10_gap3/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_umaze_easy/seed${seed}' \
-    dataset._target_=jepa_agent.data.envs.point_maze.load_point_maze_packed_planning \
-    dataset.data_path=hf://jepa-agent/svreg_point_maze_umaze_5k@0cd03cef8392c09344b862541e2fdd88d7400e35 \
-    'wandb.name=pvreg/umaze/lr0.0001_lam10_gap3/seed${train_seed}/plan_umaze_easy/seed${seed}' \
     wandb.mode=online wandb.entity=null wandb.project=pvreg
 
 # ------------------------------------------------------------------------------
@@ -1432,7 +750,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 #               metrics.train.jsonl           running-mean losses
 #               metrics.steps.jsonl           per-step diagnostics
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/train.py --config-name=paper/medium/pvreg \
     training.encoder_lr=0.0001 \
     model.objective.losses.pvreg.weight=10 \
@@ -1448,7 +766,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
 # NEEDS       the training command above for this task
 # RESULTS     outputs/svreg/paper/medium/pvreg/lr0.0001_lam10_gap3/seed{0,1,2}/plan_medium/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_medium \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -1458,26 +776,6 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
     dataset._target_=jepa_agent.data.envs.point_maze.load_point_maze_packed_planning \
     dataset.data_path=hf://jepa-agent/svreg_point_maze_medium_20k@3d273d3b63c964c2bdc6d91c479b9d7adf08a32d \
     'wandb.name=pvreg/medium/lr0.0001_lam10_gap3/seed${train_seed}/plan_medium/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with PVReg on top-down Medium maze, easy goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO SVReg: your outputs/svreg/paper/medium/svreg_easy runs; paper 98.0 +/- 1.3 %
-#             (PVReg is tuned on hard goals only; the paper tuned easy goals separately)
-# NEEDS       the training command above for this task
-# RESULTS     outputs/svreg/paper/medium/pvreg/lr0.0001_lam10_gap3/seed{0,1,2}/plan_medium_easy/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_medium_easy \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/medium/pvreg/lr0.0001_lam10_gap3/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_medium_easy/seed${seed}' \
-    dataset._target_=jepa_agent.data.envs.point_maze.load_point_maze_packed_planning \
-    dataset.data_path=hf://jepa-agent/svreg_point_maze_medium_20k@3d273d3b63c964c2bdc6d91c479b9d7adf08a32d \
-    'wandb.name=pvreg/medium/lr0.0001_lam10_gap3/seed${train_seed}/plan_medium_easy/seed${seed}' \
     wandb.mode=online wandb.entity=null wandb.project=pvreg
 
 # ------------------------------------------------------------------------------
@@ -1509,7 +807,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
 # NEEDS       the training command above for this task
 # RESULTS     outputs/svreg/paper/pusht/pvreg/lr0.0001_lam10_gap3/seed{0,1,2}/plan_pusht/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_pusht \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -1547,7 +845,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
 # NEEDS       the training command above for this task
 # RESULTS     outputs/svreg/paper/cube/pvreg/lr0.0001_lam10_gap3/seed{0,1,2}/plan_cube/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_cube \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -1585,7 +883,7 @@ bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
 # NEEDS       the training command above for this task
 # RESULTS     outputs/svreg/paper/reacher/pvreg/lr0.0001_lam10_gap3/seed{0,1,2}/plan_reacher/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
     python projects/svreg/plan.py --config-name=paper/plan_reacher \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -1596,292 +894,25 @@ bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
     wandb.mode=online wandb.entity=null wandb.project=pvreg
 
 # ==============================================================================
-# 5. GAP-10 ABLATION
-# Not a like-for-like comparison with SVReg: a 10-frame gap needs longer windows, so windows
-# near the end of an episode drop out. Settings are those of section 4.
-# ==============================================================================
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train PVReg on first-person U-maze, gap 10 ABLATION
-#             encoder lr 0.0005, lambda 10, gap 10, 10k steps
-#             about 0.1 % of the training windows are lost to the longer span
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO section 4's PVReg run on the same task
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/ego_umaze/pvreg/lr0.0005_lam10_gap10/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/ego_umaze/pvreg \
-    training.encoder_lr=0.0005 \
-    model.objective.losses.pvreg.weight=10 \
-    model.objective.losses.pvreg.gap=10 \
-    training.seed=0,1,2 \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_umaze_unique@331e082a8c586ca137235b9283aad45b2c95ac12 \
-    'wandb.name=pvreg/ego_umaze/lr${training.encoder_lr}_lam${model.objective.losses.pvreg.weight}_gap${model.objective.losses.pvreg.gap}/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with gap-10 PVReg on first-person U-maze, hard goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO section 4's planning result on the same task
-# NEEDS       the training command above for this task
-# RESULTS     outputs/svreg/paper/ego_umaze/pvreg/lr0.0005_lam10_gap10/seed{0,1,2}/plan_ego_umaze_hard/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_ego_umaze_hard \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/ego_umaze/pvreg/lr0.0005_lam10_gap10/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_ego_umaze_hard/seed${seed}' \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_umaze_unique@331e082a8c586ca137235b9283aad45b2c95ac12 \
-    'wandb.name=pvreg/ego_umaze/lr0.0005_lam10_gap10/seed${train_seed}/plan_ego_umaze_hard/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train PVReg on first-person Medium maze, gap 10 ABLATION
-#             encoder lr 0.0005, lambda 10, gap 10, 20k steps
-#             about 0.1 % of the training windows are lost to the longer span
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO section 4's PVReg run on the same task
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/ego_medium/pvreg/lr0.0005_lam10_gap10/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/ego_medium/pvreg \
-    training.encoder_lr=0.0005 \
-    model.objective.losses.pvreg.weight=10 \
-    model.objective.losses.pvreg.gap=10 \
-    training.seed=0,1,2 \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_medium_unique@bd27bb63707e96b3d9d3899aa4f9e53dc39f2023 \
-    'wandb.name=pvreg/ego_medium/lr${training.encoder_lr}_lam${model.objective.losses.pvreg.weight}_gap${model.objective.losses.pvreg.gap}/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with gap-10 PVReg on first-person Medium maze, hard goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO section 4's planning result on the same task
-# NEEDS       the training command above for this task
-# RESULTS     outputs/svreg/paper/ego_medium/pvreg/lr0.0005_lam10_gap10/seed{0,1,2}/plan_ego_medium_hard/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_ego_medium_hard \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/ego_medium/pvreg/lr0.0005_lam10_gap10/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_ego_medium_hard/seed${seed}' \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_medium_unique@bd27bb63707e96b3d9d3899aa4f9e53dc39f2023 \
-    'wandb.name=pvreg/ego_medium/lr0.0005_lam10_gap10/seed${train_seed}/plan_ego_medium_hard/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train PVReg on top-down U-maze, gap 10 ABLATION
-#             encoder lr 0.0001, lambda 10, gap 10, 10k steps
-#             about 0.1 % of the training windows are lost to the longer span
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO section 4's PVReg run on the same task
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/umaze/pvreg/lr0.0001_lam10_gap10/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/umaze/pvreg \
-    training.encoder_lr=0.0001 \
-    model.objective.losses.pvreg.weight=10 \
-    model.objective.losses.pvreg.gap=10 \
-    training.seed=0,1,2 \
-    'wandb.name=pvreg/umaze/lr${training.encoder_lr}_lam${model.objective.losses.pvreg.weight}_gap${model.objective.losses.pvreg.gap}/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with gap-10 PVReg on top-down U-maze, hard goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO section 4's planning result on the same task
-# NEEDS       the training command above for this task
-# RESULTS     outputs/svreg/paper/umaze/pvreg/lr0.0001_lam10_gap10/seed{0,1,2}/plan_umaze/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_umaze \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/umaze/pvreg/lr0.0001_lam10_gap10/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_umaze/seed${seed}' \
-    dataset._target_=jepa_agent.data.envs.point_maze.load_point_maze_packed_planning \
-    dataset.data_path=hf://jepa-agent/svreg_point_maze_umaze_5k@0cd03cef8392c09344b862541e2fdd88d7400e35 \
-    'wandb.name=pvreg/umaze/lr0.0001_lam10_gap10/seed${train_seed}/plan_umaze/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train PVReg on top-down Medium maze, gap 10 ABLATION
-#             encoder lr 0.0001, lambda 10, gap 10, 20k steps
-#             about 0.1 % of the training windows are lost to the longer span
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO section 4's PVReg run on the same task
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/medium/pvreg/lr0.0001_lam10_gap10/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/medium/pvreg \
-    training.encoder_lr=0.0001 \
-    model.objective.losses.pvreg.weight=10 \
-    model.objective.losses.pvreg.gap=10 \
-    training.seed=0,1,2 \
-    'wandb.name=pvreg/medium/lr${training.encoder_lr}_lam${model.objective.losses.pvreg.weight}_gap${model.objective.losses.pvreg.gap}/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with gap-10 PVReg on top-down Medium maze, hard goals
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO section 4's planning result on the same task
-# NEEDS       the training command above for this task
-# RESULTS     outputs/svreg/paper/medium/pvreg/lr0.0001_lam10_gap10/seed{0,1,2}/plan_medium/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_medium \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/medium/pvreg/lr0.0001_lam10_gap10/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_medium/seed${seed}' \
-    dataset._target_=jepa_agent.data.envs.point_maze.load_point_maze_packed_planning \
-    dataset.data_path=hf://jepa-agent/svreg_point_maze_medium_20k@3d273d3b63c964c2bdc6d91c479b9d7adf08a32d \
-    'wandb.name=pvreg/medium/lr0.0001_lam10_gap10/seed${train_seed}/plan_medium/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train PVReg on PushT, gap 10 ABLATION
-#             encoder lr 0.0001, lambda 10, gap 10, 50k steps
-#             about a third of the training windows are lost to the longer span
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO section 4's PVReg run on the same task
-# NEEDS       smoke test passed
-#             PushT data fetched (section 0)
-# RESULTS     outputs/svreg/paper/pusht/pvreg/lr0.0001_lam10_gap10/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/pusht/pvreg \
-    training.encoder_lr=0.0001 \
-    model.objective.losses.pvreg.weight=10 \
-    model.objective.losses.pvreg.gap=10 \
-    training.seed=0,1,2 \
-    'wandb.name=pvreg/pusht/lr${training.encoder_lr}_lam${model.objective.losses.pvreg.weight}_gap${model.objective.losses.pvreg.gap}/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with gap-10 PVReg on PushT
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO section 4's planning result on the same task
-# NEEDS       the training command above for this task
-# RESULTS     outputs/svreg/paper/pusht/pvreg/lr0.0001_lam10_gap10/seed{0,1,2}/plan_pusht/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_pusht \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/pusht/pvreg/lr0.0001_lam10_gap10/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_pusht/seed${seed}' \
-    'wandb.name=pvreg/pusht/lr0.0001_lam10_gap10/seed${train_seed}/plan_pusht/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train PVReg on Cube, gap 10 ABLATION
-#             encoder lr 0.0001, lambda 10, gap 10, 50k, batch 64 steps
-#             about a fifth of the training windows are lost to the longer span
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO section 4's PVReg run on the same task
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/cube/pvreg/lr0.0001_lam10_gap10/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/cube/pvreg \
-    training.encoder_lr=0.0001 \
-    model.objective.losses.pvreg.weight=10 \
-    model.objective.losses.pvreg.gap=10 \
-    training.seed=0,1,2 \
-    'wandb.name=pvreg/cube/lr${training.encoder_lr}_lam${model.objective.losses.pvreg.weight}_gap${model.objective.losses.pvreg.gap}/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with gap-10 PVReg on Cube
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO section 4's planning result on the same task
-# NEEDS       the training command above for this task
-# RESULTS     outputs/svreg/paper/cube/pvreg/lr0.0001_lam10_gap10/seed{0,1,2}/plan_cube/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_cube \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/cube/pvreg/lr0.0001_lam10_gap10/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_cube/seed${seed}' \
-    'wandb.name=pvreg/cube/lr0.0001_lam10_gap10/seed${train_seed}/plan_cube/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Train PVReg on Reacher, gap 10 ABLATION
-#             encoder lr 0.0001, lambda 10, gap 10, 50k steps
-#             about 0.1 % of the training windows are lost to the longer span
-#             training seeds 0 1 2 (3 jobs)
-# COMPARES TO section 4's PVReg run on the same task
-# NEEDS       smoke test passed
-# RESULTS     outputs/svreg/paper/reacher/pvreg/lr0.0001_lam10_gap10/seed{0,1,2}/
-#               checkpoints/model_latest.pt   final model
-#               metrics.train.jsonl           running-mean losses
-#               metrics.steps.jsonl           per-step diagnostics
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/reacher/pvreg \
-    training.encoder_lr=0.0001 \
-    model.objective.losses.pvreg.weight=10 \
-    model.objective.losses.pvreg.gap=10 \
-    training.seed=0,1,2 \
-    'wandb.name=pvreg/reacher/lr${training.encoder_lr}_lam${model.objective.losses.pvreg.weight}_gap${model.objective.losses.pvreg.gap}/seed${training.seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan with gap-10 PVReg on Reacher
-#             each training seed on planning seeds 100 101 102 (9 jobs)
-# COMPARES TO section 4's planning result on the same task
-# NEEDS       the training command above for this task
-# RESULTS     outputs/svreg/paper/reacher/pvreg/lr0.0001_lam10_gap10/seed{0,1,2}/plan_reacher/seed{100,101,102}/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 4:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_reacher \
-    +train_seed=0,1,2 \
-    seed=100,101,102 \
-    "+run=$PWD/outputs/svreg/paper/reacher/pvreg/lr0.0001_lam10_gap10/seed\${train_seed}" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_reacher/seed${seed}' \
-    'wandb.name=pvreg/reacher/lr0.0001_lam10_gap10/seed${train_seed}/plan_reacher/seed${seed}' \
-    wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ==============================================================================
-# 6. RESULT TABLES
+# 5. RESULT TABLES
 # Run these on the login node once the planning jobs are done. They only read files.
+#
+# The paper's numbers to compare with (Tables 1 and 2): success %, mean +/- s.d. over six
+# training seeds, hard goals on the mazes. Its SIGReg is SIGReg-BN, which adds a BatchNorm
+# MLP projector after the encoder. Slow SVReg, its best method, also changes the predictor.
+#
+#   task                 VICReg         SIGReg-BN      SVReg          Slow SVReg
+#   first-person U-maze  40.3 +/- 4.4   71.0 +/- 6.1   90.4 +/- 1.6   95.6 +/- 1.4
+#   first-person Medium  29.6 +/- 7.3   42.8 +/- 5.2   75.3 +/- 5.5   92.9 +/- 3.2
+#   top-down U-maze      94.3 +/- 2.3   82.2 +/- 13.7  96.4 +/- 1.3   98.7 +/- 0.7
+#   top-down Medium      77.2 +/- 2.3   78.2 +/- 3.8   81.3 +/- 2.3   84.7 +/- 2.7
+#   Reacher              93.1 +/- 1.7   95.8 +/- 1.3   98.7 +/- 0.9   99.6 +/- 0.4
+#   Cube, all goals      69.6 +/- 5.8   87.4 +/- 0.8   76.9 +/- 8.8   89.1 +/- 1.6
+#   Cube, >= 4 cm        49.8 +/- 9.3   79.0 +/- 1.3   62.9 +/- 13.1  81.9 +/- 2.5
+#   PushT                55.0 +/- 3.6   60.4 +/- 2.6   75.0 +/- 8.6   87.3 +/- 3.8
 # ==============================================================================
 
-# Every setting in sections 2, 4 and 5: mean +/- s.d. over training seeds, in percent.
+# Every setting in sections 2 and 4: mean +/- s.d. over training seeds, in percent.
 python3 projects/svreg/summarize_results.py outputs/svreg/paper
 
 # The PVReg grids of section 3, best setting first, on the tuning tasks.

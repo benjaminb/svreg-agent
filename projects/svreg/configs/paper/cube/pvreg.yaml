@@ -1,0 +1,22 @@
+# @package _global_
+# PVReg in place of SVReg's floor; everything else is this task's SVReg run. Not a paper
+# setting: lambda and gap are starting points for the grid in pvreg_experiments.sh, and the
+# encoder lr is the SVReg setting's. lr, lambda and gap name the run folder.
+defaults:
+  - common
+  - override /model/objective: pvreg
+  - _self_
+
+hydra:
+  searchpath:
+    - pkg://jepa_agent.configs
+  run:
+    dir: outputs/svreg/${hydra:job.config_name}/lr${training.encoder_lr}_lam${model.objective.losses.pvreg.weight}_gap${model.objective.losses.pvreg.gap}/seed${training.seed}
+model:
+  objective:
+    losses:
+      pvreg:
+        weight: 10
+        gap: 3
+training:
+  encoder_lr: 1e-4

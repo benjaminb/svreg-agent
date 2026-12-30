@@ -1,0 +1,6 @@
+# Spectral floor on what frames `gap` model frames apart share (models/objectives/pvreg.py).
+_target_: jepa_agent.models.objectives.PVReg
+gap: 3 # model frames from input to target, 1 = the next frame; past the training window, one far frame is loaded
+threshold: 1.0 # variance floor on each shared direction; the scale term uses its square root
+scale_weight: 1.0 # top-singular-value hinge inside this term, before weight; the only gradient at collapse
+weight: 1.0 # multiplier of the complete floor + scale penalty

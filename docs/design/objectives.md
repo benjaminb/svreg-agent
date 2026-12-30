@@ -36,6 +36,7 @@ The last column assumes each term's default settings.
 | `pred_recon_mse` | the decoded predictions against the frames they predict | nothing at its default weight 0 |
 | `var`, `covar` | [VICReg](https://arxiv.org/abs/2105.04906)'s variance and covariance terms on the latents | encoder |
 | `variance_floor` | a squared standard-deviation floor, optionally with slow channels | encoder |
+| `pvreg` | a spectral floor on the spread two frames of a window share | encoder |
 | `curv` | [temporal straightening](https://arxiv.org/abs/2603.12231), `1 - cos` between successive latent steps, per token or on the `agg` head | encoder, plus the `agg` head |
 | `sigreg` | [LeJEPA](https://arxiv.org/abs/2511.08544)'s sketched test that the latents look like an isotropic Gaussian | encoder |
 | `inverse_dynamics` | the action predicted from consecutive visual latents | encoder and the inverse-dynamics head |
@@ -59,6 +60,7 @@ holds single terms and recipes that you add to one.
   variance floor, as described [below](#svreg-slow-svreg-and-vicreg). SVReg
   and Slow SVReg are from
   [the content–geometry tradeoff paper](https://arxiv.org/abs/2611.35007).
+- `pvreg` replaces SVReg's floor with [PVReg](#pvreg)'s and keeps the rest.
 
 ```yaml
 # model/objective/jepa.yaml (the default): prediction + detached reconstruction
@@ -226,6 +228,61 @@ model.objective.losses.variance_floor.std=sqrt-var
 model.objective.losses.variance_floor.epsilon=0.0001
 model.objective.losses.variance_floor.slice_seed=20260908
 ```
+
+## PVReg
+
+`pvreg` asks for spread that persists over time. It compares two frames of each
+window, `gap` model frames apart, and puts a floor on what they have in common.
+Spread that is independent between the two frames adds nothing on average, so noise
+cannot satisfy it.
+
+```python
+# pvreg in jepa_agent/models/objectives/pvreg.py, for one pair of frames and gap
+# p, q: (batch, width), one row per window, tokens averaged, centered over the batch
+n = batch - 1
+eig = torch.linalg.eigvalsh((p @ q.T + q @ p.T) / (2 * n))
+floor = (F.relu(threshold - eig).square().sum() - threshold**2) / n  # centering adds one zero
+top = torch.stack([svdvals(p)[0], svdvals(q)[0]]) / n**0.5
+scale = F.relu(threshold**0.5 - top).square().mean()  # the only gradient at collapse
+loss = floor + scale_weight * scale
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `gap` | 3 | model frames from the first frame to the second, 1 = the next frame |
+| `threshold` | 1 | variance floor on each shared direction |
+| `scale_weight` | 1 | weight of `scale` inside the term |
+
+- **Gap.** With the usual 4-frame window, a gap of 1 to 3 averages over every pair
+  inside the window and leaves the data unchanged. A larger gap pairs the first frame
+  with one extra frame, encoded in a separate pass that leaves BatchNorm's running
+  statistics alone. It also needs longer windows, so short episodes lose some, and a
+  checkpoint resumes only with the same setting. Prediction stays one-step.
+- **Batch size.** A batch of B windows has B − 1 eigenvalues, so at most B − 1
+  directions are held up at once. λ therefore does not transfer between batch sizes,
+  or from SVReg. Under DDP each rank scores its own shard.
+
+## Per-step diagnostics
+
+`training.diagnostics` logs single optimizer steps to `metrics.steps.jsonl` and, under
+`diag/`, to W&B against `global_step`. It is off by default, on in `projects/svreg`,
+and does not change training. The first step is always logged.
+
+| Setting | Logs |
+|---|---|
+| `every` | the terms' statistics below, unweighted loss values, gradient norm per optimizer group, peak GPU memory |
+| `grad_terms_every` | encoder gradient norm of each weighted term and its cosine with `pred_mse`'s, at one extra backward pass per term; single GPU only |
+| `spectrum_every` | PVReg's sorted eigenvalues, a histogram in W&B |
+
+- `variance_floor`: `std_mean`, `std_min`, `std_max`, `frac_below` (share of slices or
+  channels under the floor), and the parts `floor` and `slow`.
+- `pvreg`: `eig_min`, `eig_min_pos`, `eig_mean`, `eig_max`, `frac_neg` (directions that
+  reverse across the gap), `frac_ge_1` (share at or above `threshold`), `eff_rank`
+  (participation ratio of the positive eigenvalues), `shared` (cosine of the two
+  frames' centered latents), `top_sv_p`, `top_sv_q`, and the parts `floor` and `scale`.
+  The zero eigenvalue that centering creates is left out.
+
+A term reports a statistic with `ctx.record(name, value)`.
 
 ## Gradient flow
 

@@ -38,9 +38,13 @@ a shared-setting comparison.
 - `configs/paper/cube/` holds the paper's OGBench Cube settings for SVReg and Slow
   SVReg, trained on the paper's own Cube data from the Hub, with the planning config
   `configs/paper/plan_cube.yaml` ([reproduction.md](reproduction.md#ogbench-cube)).
-- `configs/paper/reacher/` holds the paper's DM Control Reacher setting for SVReg,
-  with planning config `configs/paper/plan_reacher.yaml`
+- `configs/paper/reacher/` holds the paper's DM Control Reacher settings for SVReg
+  and Slow SVReg, with planning config `configs/paper/plan_reacher.yaml`
   ([reproduction.md](reproduction.md#dm-control-reacher)).
+- `configs/paper/<task>/pvreg.yaml` replaces SVReg's floor with
+  [PVReg](../../docs/design/objectives.md#pvreg) and changes nothing else. It is not a
+  setting of the paper. [pvreg_experiments.sh](pvreg_experiments.sh) lists every command
+  of the PVReg comparison, with what each runs and where its results go.
 - `configs/shared_recipe/` holds a comparison that trains every objective with one
   shared setting per task. Its results were measured with `main`.
 

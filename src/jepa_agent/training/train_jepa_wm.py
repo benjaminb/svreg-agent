@@ -80,6 +80,8 @@ from jepa_agent.models.checkpoint import (
 )
 from jepa_agent.models.export import export_weights
 from jepa_agent.models.jepa_wm import JEPAWorldModel
+from jepa_agent.models.objectives.pvreg import far_gap
+from jepa_agent.training.diagnostics import StepDiagnostics
 from jepa_agent.training.evals import err_eval, openloop_rollout, plot_samples
 
 log = logging.getLogger(__name__)
@@ -350,10 +352,16 @@ class Trainer:
         resume_ckpt = load_checkpoint(LATEST_CKPT) if Path(LATEST_CKPT).exists() else None
         if resume_ckpt is not None:
             require_stats_source(resume_ckpt.norm_stats, cfg.dataset, LATEST_CKPT)
+        # a PVReg gap past the window needs one frame beyond it: ask the loader for
+        # windows that reach it, then read only the window and that frame
+        num_hist = int(cfg.model.predictor.num_hist)
+        self.window = num_hist + int(cfg.model.predictor.num_pred)
+        self.far_gap = far_gap(cfg.model.objective.losses.values(), self.window)
+        span = self.window if self.far_gap is None else self.far_gap + 1
         self.datasets, traj_dsets = hydra.utils.call(
             cfg.dataset,
-            num_hist=cfg.model.predictor.num_hist,
-            num_pred=cfg.model.predictor.num_pred,
+            num_hist=num_hist,
+            num_pred=span - num_hist,
             frameskip=cfg.frameskip,
             **({"data_path": str(resolved)} if resolved is not None else {}),
             **(
@@ -362,6 +370,9 @@ class Trainer:
                 else {}
             ),
         )
+        if self.far_gap is not None:
+            for dataset in self.datasets.values():
+                dataset.keep_far_frame(self.window)
         self.train_traj_dset = traj_dsets["train"]
         self.val_traj_dset = traj_dsets["valid"]
         self.action_dim = self.datasets["train"].action_dim
@@ -493,6 +504,13 @@ class Trainer:
                     f"{LATEST_CKPT} was saved with dataset.window_stride={saved_stride}; "
                     "resume with the same setting"
                 )
+            # a far gap changes which windows exist, so the saved position too
+            saved_gap = ckpt.meta.get("far_gap")
+            if saved_gap != self.far_gap:
+                raise ValueError(
+                    f"{LATEST_CKPT} was saved with a far PVReg gap of {saved_gap}, the config "
+                    f"gives {self.far_gap}; resume with the same setting"
+                )
             log.info("Resuming from epoch %s: %s", self.epoch, LATEST_CKPT)
         self._check_feature_cache(cfg, model)  # against the encoder as resumed
         # whether the weights have moved since the last save_ckpt (identically
@@ -548,6 +566,13 @@ class Trainer:
         else:
             self.wandb_run = NullRun()
         self.metrics = MetricAccumulator()
+        self.diagnostics = StepDiagnostics(
+            training.get("diagnostics"),
+            run=self.wandb_run,
+            global_step=self.global_step,
+            single_process=self.accelerator.num_processes == 1,
+            is_main=self.accelerator.is_main_process,
+        )
 
     def _log_metrics(self, values: Mapping[str, Any]) -> None:
         """Persist metrics locally as well as sending them to the configured logger."""
@@ -642,7 +667,7 @@ class Trainer:
             )
             for obs, act, _state in itertools.islice(loader, self.bn_recalibrate_batches):
                 obs = move_to_device(dict(obs), self.device)
-                obs = self._finish_frames(obs, "train")
+                obs, _ = self._split_far(self._finish_frames(obs, "train"))
                 act = act.to(self.device)
                 with self.accelerator.autocast():
                     z = self.wm.encode(obs)
@@ -691,6 +716,8 @@ class Trainer:
         meta["reshuffle_each_epoch"] = self.train_batch_sampler is not None
         meta["drop_last"] = self.drop_last
         meta["window_stride"] = int(self.cfg.dataset.get("window_stride", 1))
+        if self.far_gap is not None:
+            meta["far_gap"] = self.far_gap
         if env_name := self.cfg.get("env", {}).get("name"):
             meta["env"] = str(env_name)  # the environment the run trained on
         if self.git_commit:
@@ -720,6 +747,12 @@ class Trainer:
     # -- loop ---------------------------------------------------------------
 
     def run(self) -> None:
+        try:
+            self._run()
+        finally:
+            self.diagnostics.flush()
+
+    def _run(self) -> None:
         init_epoch = self.epoch + 1  # epoch starts from 1
         if self.step_in_epoch < self.steps_per_epoch:
             init_epoch = max(1, self.epoch)  # finish the checkpoint's partial epoch
@@ -792,6 +825,15 @@ class Trainer:
         dataset, _ = resolve_episode(self.datasets[split].dataset, 0)
         return {**obs, Modality.VISUAL: finish_frames(visual, dataset.transform)}
 
+    def _split_far(
+        self, obs: dict[str, torch.Tensor]
+    ) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor] | None]:
+        """The training window, and the frame past it when a PVReg gap loads one."""
+        if self.far_gap is None:
+            return obs, None
+        window = {k: v[:, : self.window] for k, v in obs.items()}
+        return window, {k: v[:, self.window :] for k, v in obs.items()}
+
     def _gathered_means(self, tensors: dict[str, torch.Tensor]) -> dict[str, float]:
         gathered = self.accelerator.gather_for_metrics(tensors)
         return {key: value.mean().item() for key, value in gathered.items()}
@@ -859,6 +901,10 @@ class Trainer:
         for opt in self.optimizers.values():
             opt.zero_grad()
         self.accelerator.backward(loss)
+        scaler = self.accelerator.scaler  # fp16 only
+        self.diagnostics.backward_done(
+            self.optimizers, loss_scale=scaler.get_scale() if scaler is not None else 1.0
+        )
         grad_norm: torch.Tensor | None = None
         if self.grad_clip is not None:
             trainable = [p for p in self.model.parameters() if p.requires_grad]
@@ -888,9 +934,17 @@ class Trainer:
             self._gate_decoder_terms(decoder_active)
             self.model.train()
             lr_logs = self._apply_lr(self.epoch, i) if self.lr_schedule_cfg is not None else {}
-            obs = self._finish_frames(obs, "train")
-            out = self.model(obs, act, optimizer_step=self.global_step)
+            obs, far_obs = self._split_far(self._finish_frames(obs, "train"))
+            out = self.model(
+                obs,
+                act,
+                optimizer_step=self.global_step,
+                far_obs=far_obs,
+                collect_stats=self.diagnostics.start(self.global_step + 1),
+            )
+            self.diagnostics.forward_done(out.logs, out.stats, self.wm.objective, self.wm.encoder)
             grad_norm = self._step_optimizers(out.loss, decoder_active)
+            self.diagnostics.finish()
             self.global_step += 1
             self.step_in_epoch = i + 1
 
@@ -942,8 +996,8 @@ class Trainer:
         for batch_idx, (obs, act, _state) in enumerate(self.dataloaders["valid"]):
             if batch_idx >= n_batches:
                 break
-            obs = self._finish_frames(obs, "valid")
-            out = self.model(obs, act, optimizer_step=self.global_step)
+            obs, far_obs = self._split_far(self._finish_frames(obs, "valid"))
+            out = self.model(obs, act, optimizer_step=self.global_step, far_obs=far_obs)
             for k, v in self._gathered_means(out.logs).items():
                 sums[k] = sums.get(k, 0.0) + v
         self.model.train()
@@ -973,8 +1027,8 @@ class Trainer:
         for i, (obs, act, _state) in enumerate(
             tqdm(self.dataloaders["valid"], desc=f"Epoch {self.epoch} Valid")
         ):
-            obs = self._finish_frames(obs, "valid")
-            out = self.model(obs, act, optimizer_step=self.global_step)
+            obs, far_obs = self._split_far(self._finish_frames(obs, "valid"))
+            out = self.model(obs, act, optimizer_step=self.global_step, far_obs=far_obs)
             logs = self._gathered_means(out.logs)
             self.metrics.update({f"val_{k}": [v] for k, v in logs.items()})
             if i == 0 and decoder_active:

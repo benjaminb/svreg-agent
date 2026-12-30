@@ -13,7 +13,13 @@ from typing import Any
 import torch
 
 from jepa_agent.data.lerobot import LeRobotV3Reader, split_root
-from jepa_agent.data.stats import by_kind, check_stats_source, reduce_action_stats, resolve_stats
+from jepa_agent.data.stats import (
+    by_kind,
+    check_stats_source,
+    reduce_action_stats,
+    resolve_stats,
+    stats_of,
+)
 from jepa_agent.data.traj_dataset import TrajDataset, TrajSlicerDataset
 from jepa_agent.data.visual_obs import VisualObs
 from jepa_agent.hub import resolve_data_path
@@ -204,6 +210,30 @@ def load_point_maze_slice_train_val(
     }
     traj_dset: dict[str, TrajDataset] = {"train": dset_train, "valid": dset_val}
     return datasets, traj_dset
+
+
+def load_point_maze_packed_planning(
+    *, frameskip: int = 5, **kwargs: Any
+) -> tuple[dict[str, TrajSlicerDataset], dict[str, TrajDataset]]:
+    """Plan recorded tasks (``task_source=file``) from a collection whose stored
+    frames are ``frameskip`` env steps apart and whose actions pack those raw moves,
+    such as the SVReg paper's top-down mazes. The task file brings the start and goal
+    states, so the planner reads only the action width, statistics and transform here:
+    the width and statistics are reduced to one raw move. ``task_source=dset`` needs
+    raw-step rows and does not work with this loader."""
+    slices, datasets = load_point_maze_slice_train_val(frameskip=1, **kwargs)
+    for dataset in datasets.values():
+        assert isinstance(dataset, PointMazeDataset)
+        if frameskip < 1 or dataset.action_dim % frameskip:
+            raise ValueError(
+                f"stored action width {dataset.action_dim} does not pack {frameskip} moves"
+            )
+        width = dataset.action_dim // frameskip
+        reduced = reduce_action_stats(stats_of(dataset), width)
+        dataset.action_dim = width
+        dataset.action_mean = reduced["action_mean"]
+        dataset.action_std = reduced["action_std"]
+    return slices, datasets
 
 
 def _combined_stats(

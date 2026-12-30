@@ -127,5 +127,29 @@ def test_paper_checkpoint_trains_resumes_and_plans(tmp_path, monkeypatch, maze):
                 assert episodes["num_fs_actions"].tolist() == [1]
                 assert np.isfinite(episodes["exec_actions"]).all()
             assert (tmp_path / "logs.json").is_file()
+        # the packed collection itself plans recorded task files, with no raw-step copy
+        plan = config(
+            f"paper/plan_{maze}",
+            [
+                "dataset._target_=jepa_agent.data.envs.point_maze.load_point_maze_packed_planning",
+                f"dataset.data_path={packed}",
+            ],
+        )
+        with open_dict(plan):
+            plan.ckpt_path = str(checkpoint)
+            plan.dataset.transform.img_size = 32
+            plan.env.kwargs.render_size = 32
+            plan.task_spec_path = str(tmp_path / "task_spec.npz")  # the run above saved it
+            plan.n_evals = 1
+            plan.goal_H = 5
+            plan.max_replans = 1
+            plan.planner.horizon_env_steps = 5
+            plan.planner.opt_steps = 1
+            plan.planner.num_samples = 4
+            plan.planner.topk = 2
+        result = run_planning(plan)
+        assert np.isfinite(result["final_eval/success_rate"])
+        with np.load(tmp_path / "episodes.npz") as episodes:
+            assert episodes["exec_actions"].shape == (1, 5, 2)
     finally:
         torch.set_num_threads(previous_threads)

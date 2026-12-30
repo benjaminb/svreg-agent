@@ -13,6 +13,10 @@ bn_recalibrate_batches: 0 # training batches to re-estimate BatchNorm running st
 export_weights: false # end of a successful run: write export/model.safetensors + config.json
 log_every_x_iterations: 1000 # mid-epoch wandb flush of running means; 0 = per-epoch only
 val_batches_per_log: 8 # held-out batches probed as val_* at each mid-epoch flush; 0 disables
+diagnostics: # single-step diag/* metrics in metrics.steps.jsonl and W&B; every n optimizer steps, 0 = off
+  every: 0 # loss terms' statistics, gradient norms per optimizer group, peak GPU memory
+  grad_terms_every: 0 # encoder gradient of each weighted term; one extra backward per term, one GPU only
+  spectrum_every: 0 # vector statistics (PVReg's eigenvalue spectrum)
 decoder_start_epoch: 1 # start optimizing the decoder at this epoch
 num_reconstruct_samples: 5
 encoder_lr: 1e-5

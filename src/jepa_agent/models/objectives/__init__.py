@@ -15,6 +15,7 @@ from jepa_agent.models.objectives.base import (
 from jepa_agent.models.objectives.curvature import Curv, cos_curvature
 from jepa_agent.models.objectives.inverse_dynamics import InverseDynamicsMSE
 from jepa_agent.models.objectives.prediction import PredMSE, prediction_mse
+from jepa_agent.models.objectives.pvreg import PVReg, pvreg
 from jepa_agent.models.objectives.reconstruction import ReconMSE
 from jepa_agent.models.objectives.sigreg import SigReg, SigRegConfig, sigreg_epps_pulley
 from jepa_agent.models.objectives.vicreg import (
@@ -33,6 +34,7 @@ __all__ = [
     "Loss",
     "LossContext",
     "Objective",
+    "PVReg",
     "PredMSE",
     "ReconMSE",
     "SigReg",
@@ -43,6 +45,7 @@ __all__ = [
     "VarianceFloorConfig",
     "cos_curvature",
     "prediction_mse",
+    "pvreg",
     "sigreg_epps_pulley",
     "variance_floor",
 ]

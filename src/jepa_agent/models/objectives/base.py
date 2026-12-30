@@ -11,7 +11,7 @@ layouts beyond the tensors and views it is handed.
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import cached_property
 from typing import ClassVar
@@ -55,6 +55,15 @@ class LossContext:
     split: Callable[[torch.Tensor], dict[Modality, torch.Tensor]]  # encoder.split
 
     optimizer_step: int = 0  # completed optimizer steps; seeds variance-floor slices
+    z_far: torch.Tensor | None = None  # (b, 1, p, d) one frame past the window (PVReg gaps)
+    stats: dict[str, torch.Tensor] | None = None  # what terms record; None = record nothing
+    scope: str = field(default="", init=False)  # the running term's name, prefixed to its stats
+
+    def record(self, name: str, value: torch.Tensor) -> None:
+        """Keep a detached diagnostic of the running term as ``<term>/<name>``; a no-op
+        unless the step collects ``stats``."""
+        if self.stats is not None:
+            self.stats[f"{self.scope}/{name}" if self.scope else name] = value.detach()
 
     @cached_property
     def z_split(self) -> dict[Modality, torch.Tensor]:
@@ -135,6 +144,7 @@ class Objective(nn.Module):
         for name, term in self.terms():
             if not term.enabled:
                 continue
+            ctx.scope = name
             value = term(ctx)
             logs[name] = value
             total = total + term.weight * value

@@ -233,6 +233,7 @@ TERM_PARAMS = {
     "Covar": set(),
     "Curv": set(),
     "InverseDynamicsMSE": set(),
+    "PVReg": {"gap", "threshold", "scale_weight"},
     "PredMSE": set(),
     "ReconMSE": set(),
     "SigReg": {

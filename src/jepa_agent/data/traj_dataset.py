@@ -144,6 +144,7 @@ class TrajSlicerDataset(TrajDataset):
         self.dataset = dataset
         self.num_frames = num_frames
         self.frameskip = frameskip
+        self.base_frames: int | None = None  # set by keep_far_frame
         slices: list[tuple[int, int, int]] = []
         for i in range(len(self.dataset)):
             T = self.dataset.get_seq_length(i)
@@ -185,8 +186,24 @@ class TrajSlicerDataset(TrajDataset):
     def __len__(self) -> int:
         return len(self.slices)
 
+    def keep_far_frame(self, base_frames: int) -> None:
+        """Serve only the first ``base_frames`` frames and the last one of each window,
+        ``base_frames + 1`` in all, with the actions of the first ``base_frames``. The
+        frames in between are never read."""
+        if not 0 < base_frames < self.num_frames:
+            raise ValueError(
+                f"base_frames must lie in [1, {self.num_frames - 1}], got {base_frames}"
+            )
+        self.base_frames = base_frames
+
     def __getitem__(self, idx: int):
         i, start, end = self.slices[idx]
+        if self.base_frames is not None:
+            base_end = start + self.base_frames * self.frameskip
+            frames = [*range(start, base_end, self.frameskip), end - self.frameskip]
+            obs, act, state = read_episode_window(self.dataset, i, frames, (start, base_end))
+            act = rearrange(act, "(n f) d -> n (f d)", n=self.base_frames)
+            return (obs, act, state)
         obs, act, state = read_episode_window(
             self.dataset, i, range(start, end, self.frameskip), (start, end)
         )

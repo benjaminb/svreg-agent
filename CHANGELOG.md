@@ -30,6 +30,14 @@ results.
 
 ### Added
 
+- PVReg (`model/objective=pvreg`): a spectral floor on the latent spread that two frames
+  `gap` apart share, with SVReg-matched configs for every paper task and a commented list
+  of the experiment commands (`projects/svreg/pvreg_experiments.sh`).
+- `training.diagnostics` logs per-step loss-term statistics, gradient norms and peak GPU
+  memory to `metrics.steps.jsonl` and W&B; on in `projects/svreg`, off elsewhere.
+- The paper's Slow SVReg setting for Reacher (`paper/reacher/slow_svreg`), and
+  `load_point_maze_packed_planning`, which plans the top-down mazes from the paper's
+  public collections.
 - The landing page and docs pages carry link-preview tags, so Slack and social
   sites show the jepa agent logo card.
 - Benchmark v0.5: `projects/ja-benchmark-v0.5/suites` pins 210 planning suites that

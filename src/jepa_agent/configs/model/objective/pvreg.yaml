@@ -1,0 +1,12 @@
+# Online prediction with PVReg, a floor on the spread that persists over `gap` frames (lambda = 10).
+defaults:
+  - /model/loss@losses.pvreg: pvreg
+  - _self_
+_target_: jepa_agent.models.objectives.Objective
+losses:
+  pred_mse:
+    _target_: jepa_agent.models.objectives.PredMSE
+    target: online
+    weight: 1.0
+  pvreg:
+    weight: 10

@@ -8,10 +8,13 @@ and hand every tensor to the objective, which is a weighted sum of loss terms
 from ``encoder.split``.
 """
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 
 import torch
+from torch import nn
+from torch.nn.modules.batchnorm import _BatchNorm
 
 from jepa_agent.models.base import Encoder, Head, Modality, Predictor, WorldModel
 from jepa_agent.models.objectives.base import LossContext, Objective
@@ -26,6 +29,25 @@ class JEPAWorldModelOutput:
     logs: dict[str, torch.Tensor]  # every loss term by name plus "loss"
     z: torch.Tensor  # (b, num_hist + num_pred, p, d) encoder latents of the whole window
     z_pred: torch.Tensor  # (b, num_hist, p, d) predictions num_pred frames ahead of the history
+    stats: dict[str, torch.Tensor] = field(default_factory=dict)  # terms' diagnostics, on request
+
+
+@contextmanager
+def _batch_stats_only(module: nn.Module) -> Iterator[None]:
+    """In training mode, BatchNorm layers normalize with the batch and leave their running
+    statistics alone; in eval mode nothing changes."""
+    layers = [
+        m
+        for m in module.modules()
+        if isinstance(m, _BatchNorm) and m.training and m.track_running_stats
+    ]
+    for layer in layers:
+        layer.track_running_stats = False
+    try:
+        yield
+    finally:
+        for layer in layers:
+            layer.track_running_stats = True
 
 
 def _check_wiring(encoder: Encoder, heads: Mapping[str, Head], objective: Objective) -> None:
@@ -98,14 +120,31 @@ class JEPAWorldModel(WorldModel):
     # -- training step ----------------------------------------------------
 
     def forward(
-        self, obs: Mapping[str, torch.Tensor], act: torch.Tensor, *, optimizer_step: int = 0
+        self,
+        obs: Mapping[str, torch.Tensor],
+        act: torch.Tensor,
+        *,
+        optimizer_step: int = 0,
+        far_obs: Mapping[str, torch.Tensor] | None = None,
+        collect_stats: bool = False,
     ) -> JEPAWorldModelOutput:
         """obs: (b, num_hist + num_pred, ...) frames; act aligned per frame.
 
         The prediction for history frame ``t`` is scored against frame
         ``t + num_pred`` (DINO-WM's horizon; 1 in every shipped recipe).
+
+        ``far_obs`` holds one frame past the window, ``(b, 1, ...)``, for the terms
+        that read ``ctx.z_far``. It is encoded in its own pass that leaves BatchNorm's
+        running statistics alone, so the window's latents, and everything the other
+        terms see, are those of a batch without it. ``collect_stats`` returns the
+        terms' diagnostics in ``stats``.
         """
         z = self.encode(obs)
+        z_far = None
+        if far_obs is not None:
+            with _batch_stats_only(self.encoder):
+                z_far = self.encode(far_obs)
+        stats: dict[str, torch.Tensor] | None = {} if collect_stats else None
         z_pred = self.predict(z[:, : self.num_hist], act[:, : self.num_hist])
         ctx = LossContext(
             optimizer_step=optimizer_step,
@@ -116,9 +155,13 @@ class JEPAWorldModel(WorldModel):
             z_tgt=z[:, self.num_pred :],  # frame t + num_pred for history frame t
             heads=dict(self.heads.items()),
             split=self.encoder.split,
+            z_far=z_far,
+            stats=stats,
         )
         logs = self.objective(ctx)
-        return JEPAWorldModelOutput(loss=logs["loss"], logs=logs, z=z, z_pred=z_pred)
+        return JEPAWorldModelOutput(
+            loss=logs["loss"], logs=logs, z=z, z_pred=z_pred, stats=stats or {}
+        )
 
 
 __all__ = ["JEPAWorldModel", "JEPAWorldModelOutput", "Modality"]

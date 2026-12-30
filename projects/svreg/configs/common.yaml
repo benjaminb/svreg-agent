@@ -34,6 +34,10 @@ training:
   save_every_x_iterations: 5000
   log_every_x_iterations: 1000
   val_batches_per_log: 8
+  diagnostics: # logging only; the weights are the same with it off
+    every: 1
+    grad_terms_every: 100
+    spectrum_every: 100
 wandb:
   mode: disabled
 hydra:

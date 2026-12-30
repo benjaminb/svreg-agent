@@ -5,6 +5,7 @@ legacy arithmetic; ``VarianceFloor`` implements the SVReg and VICReg presets.
 """
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -89,12 +90,17 @@ class VarianceFloorConfig:
 
 
 def variance_floor(
-    z: torch.Tensor, config: VarianceFloorConfig, *, optimizer_step: int = 0
+    z: torch.Tensor,
+    config: VarianceFloorConfig,
+    *,
+    optimizer_step: int = 0,
+    record: Callable[[str, torch.Tensor], None] | None = None,
 ) -> torch.Tensor:
     """Score batch/frame/token samples in float32 using centered sample std.
 
     Under DDP, floor and slow statistics use only the local rank's samples.
-    No population statistics are gathered or reduced across ranks.
+    No population statistics are gathered or reduced across ranks. ``record``
+    receives the statistics logged by ``training.diagnostics``.
     """
     if z.numel() == 0:
         raise ValueError("variance floor needs at least one latent")
@@ -122,13 +128,23 @@ def variance_floor(
             else torch.std(values, dim=0)
         )
         floor = F.relu(config.threshold - std).square().mean()
+        if record is not None:
+            with torch.no_grad():
+                record("std_mean", std.mean())
+                record("std_min", std.min())
+                record("std_max", std.max())
+                record("frac_below", (std < config.threshold).float().mean())
+                record("floor", floor)
         if config.slow_blocks:
             width = z.shape[-1] // config.slow_groups
             slow = z.float()[..., -config.slow_blocks * width :]
             slow = slow.reshape(z.shape[0], z.shape[1], config.slow_blocks, width)
             step = (slow[:, 1:] - slow[:, :-1]).square().sum(-1).mean(dim=(0, 1))
             var = slow.reshape(-1, config.slow_blocks, width).var(dim=0).sum(-1)
-            floor = floor + config.slow_weight * (step / (2 * var + 1e-6)).mean()
+            slow_penalty = config.slow_weight * (step / (2 * var + 1e-6)).mean()
+            if record is not None:
+                record("slow", slow_penalty)
+            floor = floor + slow_penalty
         return floor
 
 
@@ -175,4 +191,9 @@ class VarianceFloor(Loss):
         )
 
     def forward(self, ctx: LossContext) -> torch.Tensor:
-        return variance_floor(ctx.z, self.config, optimizer_step=ctx.optimizer_step)
+        return variance_floor(
+            ctx.z,
+            self.config,
+            optimizer_step=ctx.optimizer_step,
+            record=ctx.record if ctx.stats is not None else None,
+        )

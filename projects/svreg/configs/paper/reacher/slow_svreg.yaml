@@ -1,0 +1,23 @@
+# @package _global_
+# Slow SVReg, the setting selected for Table 1 (paper Table 6): lambda 1, slow weight 1,
+# encoder lr 1e-5, with the floor statistic and slice seed of the paper's Reacher runs.
+defaults:
+  - common
+  - override /model/objective: slow_svreg
+  - override /model/predictor: vit_gated
+  - _self_
+
+hydra:
+  searchpath:
+    - pkg://jepa_agent.configs
+model:
+  objective:
+    losses:
+      variance_floor:
+        weight: 1.0
+        slow_weight: 1.0 # 1 / lambda
+        std: sqrt-var
+        epsilon: 1e-4
+        slice_seed: 20260908
+training:
+  encoder_lr: 1e-5

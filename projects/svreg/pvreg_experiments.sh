@@ -31,13 +31,14 @@ return 1 2>/dev/null || exit 1
 # 0. SETUP
 # ==============================================================================
 
-# On the laptop, from the repo root: copy the working tree to a new folder on the cluster.
+# On the laptop, from the repo root: copy the working tree into the checkout on the cluster.
+# It overwrites files of the same name there, so check that checkout's git status first.
 # Replace <torch> and <netid>.
-# rsync -av --exclude .venv --exclude .git --exclude outputs --exclude env.sh ./ <torch>:/scratch/<netid>/svreg-agent-pvreg/
+# rsync -av --exclude .venv --exclude .git --exclude outputs --exclude env.sh ./ <torch>:/scratch/<netid>/svreg-agent/
 
-# On the cluster, in every new shell. env.sh is the one from your existing checkout, with
+# On the cluster, in every new shell. env.sh needs
 # SBATCH_ACCOUNT, SBATCH_PARTITION, DATASET_DIR and WANDB_API_KEY set.
-cd "/scratch/$USER/svreg-agent-pvreg" && source env.sh
+cd "/scratch/$USER/svreg-agent" && source env.sh
 
 # Once, after the first submitted job has built the venv: PushT's data (2.3 GB) into
 # $DATASET_DIR/pusht_noise. Every other dataset streams from the Hub.

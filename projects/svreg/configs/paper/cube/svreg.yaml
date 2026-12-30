@@ -13,5 +13,6 @@ model:
     losses:
       variance_floor:
         weight: 10.0
+        slice_seed: 20260909 # the paper's Cube runs
 training:
   encoder_lr: 1e-4

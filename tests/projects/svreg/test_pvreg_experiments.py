@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from hydra import compose, initialize_config_dir
 from hydra.core.hydra_config import HydraConfig
+from hydra.utils import instantiate
 from omegaconf import OmegaConf, open_dict
 
 ROOT = Path(__file__).parents[3]
@@ -128,6 +129,8 @@ def test_command_composes_and_writes_where_its_comment_says(fields, command):
         if "ckpt_path" in cfg:
             assert cfg.ckpt_path.startswith("/checkout/")
             assert run_dir.startswith(cfg.run.removeprefix("/checkout/") + "/")
+        else:
+            instantiate(cfg.model.objective)  # a composed config can still fail to build
 
 
 def test_every_checkpoint_planned_with_is_trained_first():
@@ -176,6 +179,7 @@ def test_pvreg_differs_from_svreg_only_in_the_regularizer(task):
     differ = {k for k in a.keys() | b.keys() if a.get(k) != b.get(k)}
     allowed = (".model.objective.losses.variance_floor.", ".model.objective.losses.pvreg.")
     assert differ and all(k.startswith(allowed) for k in differ), differ
+    assert set(ours.model.objective.losses) == {"pred_mse", "pvreg"}
     pvreg = ours.model.objective.losses.pvreg
     assert pvreg.gap < ours.model.predictor.num_hist + ours.model.predictor.num_pred
 

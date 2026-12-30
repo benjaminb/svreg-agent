@@ -45,86 +45,14 @@ cd "/scratch/$USER/svreg-agent" && source env.sh
 bin/ja data fetch pusht_noise --repo jepa-agent/pusht_dinowm_noise
 
 # ==============================================================================
-# 1. SMOKE TEST (200 steps each)
-# Checks that jobs run, fit in memory and log. Success rates after 200 steps mean nothing.
-# Smoke runs have their own folder, outputs/smoke/, so the real runs never resume from them.
+# 1. SMOKE TEST (one job)
+# Does the code run on the cluster and fit in GPU memory? If this job does, so should the rest.
+# It writes to outputs/smoke/, so no real run resumes from it.
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
-# EXPERIMENT  PVReg on first-person U-maze, gap 3 (inside the training window)
-# COMPARES TO it/s of smoke run ego_umaze_svreg
-# NEEDS       nothing
-# RESULTS     outputs/smoke/ego_umaze_pvreg/
-#               metrics.steps.jsonl           per-step diagnostics, peak GPU memory
-#             W&B: diag/* panels; it/s: outputs/slurm/
-# ------------------------------------------------------------------------------
-bin/ja submit --gres=gpu:1 -t 1:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/ego_umaze/pvreg \
-    training.max_steps=200 hydra.run.dir=outputs/smoke/ego_umaze_pvreg \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_umaze_unique@331e082a8c586ca137235b9283aad45b2c95ac12 \
-    wandb.name=smoke/ego_umaze_pvreg wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  PVReg on first-person U-maze, gap 10 (loads the extra far frame)
-# COMPARES TO it/s of smoke run ego_umaze_pvreg; expect it slower, one more frame per window
-# NEEDS       nothing
-# RESULTS     outputs/smoke/ego_umaze_pvreg_gap10/
-#               metrics.steps.jsonl           per-step diagnostics, peak GPU memory
-#             W&B: diag/* panels; it/s: outputs/slurm/
-# ------------------------------------------------------------------------------
-bin/ja submit --gres=gpu:1 -t 1:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/ego_umaze/pvreg \
-    training.max_steps=200 hydra.run.dir=outputs/smoke/ego_umaze_pvreg_gap10 \
-    model.objective.losses.pvreg.gap=10 \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_umaze_unique@331e082a8c586ca137235b9283aad45b2c95ac12 \
-    wandb.name=smoke/ego_umaze_pvreg_gap10 wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  PVReg on first-person U-maze, gap 3, diagnostics off
-# COMPARES TO it/s of smoke run ego_umaze_pvreg: the cost of the diagnostics
-# NEEDS       nothing
-# RESULTS     outputs/smoke/ego_umaze_pvreg_nodiag/
-#               no metrics.steps.jsonl or diag/* panels: diagnostics are off
-#             it/s: outputs/slurm/
-# ------------------------------------------------------------------------------
-bin/ja submit --gres=gpu:1 -t 1:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/ego_umaze/pvreg \
-    training.max_steps=200 hydra.run.dir=outputs/smoke/ego_umaze_pvreg_nodiag \
-    training.diagnostics.every=0 training.diagnostics.grad_terms_every=0 \
-    training.diagnostics.spectrum_every=0 \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_umaze_unique@331e082a8c586ca137235b9283aad45b2c95ac12 \
-    wandb.name=smoke/ego_umaze_pvreg_nodiag wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  SVReg on first-person U-maze, the baseline for speed and logging
-# COMPARES TO it/s of smoke run ego_umaze_pvreg
-# NEEDS       nothing
-# RESULTS     outputs/smoke/ego_umaze_svreg/
-#               metrics.steps.jsonl           per-step diagnostics, peak GPU memory
-#             W&B: diag/* panels; it/s: outputs/slurm/
-# ------------------------------------------------------------------------------
-bin/ja submit --gres=gpu:1 -t 1:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/ego_umaze/svreg_hard \
-    training.max_steps=200 hydra.run.dir=outputs/smoke/ego_umaze_svreg \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_umaze_unique@331e082a8c586ca137235b9283aad45b2c95ac12 \
-    wandb.name=smoke/ego_umaze_svreg wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  PVReg on top-down U-maze; its checkpoint tests the planning fix below
-# COMPARES TO nothing; it only has to finish
-# NEEDS       nothing
-# RESULTS     outputs/smoke/umaze_pvreg/
-#               metrics.steps.jsonl           per-step diagnostics, peak GPU memory
-#             W&B: diag/* panels; it/s: outputs/slurm/
-# ------------------------------------------------------------------------------
-bin/ja submit --gres=gpu:1 -t 1:00:00 -- \
-    python projects/svreg/train.py --config-name=paper/umaze/pvreg \
-    training.max_steps=200 hydra.run.dir=outputs/smoke/umaze_pvreg \
-    wandb.name=smoke/umaze_pvreg wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  PVReg on Cube at batch 64, the largest memory use of any task
-# COMPARES TO the GPU's memory: diag/gpu_peak_gib in metrics.steps.jsonl
+# EXPERIMENT  PVReg on Cube, batch 64, gap 10, 200 steps: the most GPU memory of any run here
+# COMPARES TO nothing; it passes if checkpoints/model_latest.pt exists afterwards
 # NEEDS       nothing
 # RESULTS     outputs/smoke/cube_pvreg/
 #               metrics.steps.jsonl           per-step diagnostics, peak GPU memory
@@ -133,40 +61,8 @@ bin/ja submit --gres=gpu:1 -t 1:00:00 -- \
 bin/ja submit --gres=gpu:1 -t 1:00:00 -- \
     python projects/svreg/train.py --config-name=paper/cube/pvreg \
     training.max_steps=200 hydra.run.dir=outputs/smoke/cube_pvreg \
+    model.objective.losses.pvreg.gap=10 \
     wandb.name=smoke/cube_pvreg wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan the ego_umaze_pvreg smoke checkpoint: first-person U-maze
-#             2 replans, planning seed 100
-# COMPARES TO nothing; it only has to finish
-# NEEDS       smoke run ego_umaze_pvreg
-# RESULTS     outputs/smoke/ego_umaze_pvreg/plan_ego_umaze_hard/seed100/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --gres=gpu:1 -t 1:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_ego_umaze_hard \
-    seed=100 max_replans=2 \
-    "+run=$PWD/outputs/smoke/ego_umaze_pvreg" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_ego_umaze_hard/seed${seed}' \
-    dataset.data_path=hf://jepa-agent/point_maze_ego_umaze_unique@331e082a8c586ca137235b9283aad45b2c95ac12 \
-    wandb.name=smoke/plan_ego_umaze_pvreg wandb.mode=online wandb.entity=null wandb.project=pvreg
-
-# ------------------------------------------------------------------------------
-# EXPERIMENT  Plan the umaze_pvreg smoke checkpoint: top-down U-maze, reading the paper's public collection
-#             2 replans, planning seed 100
-# COMPARES TO nothing; it only has to finish
-# NEEDS       smoke run umaze_pvreg
-# RESULTS     outputs/smoke/umaze_pvreg/plan_umaze/seed100/logs.json
-# ------------------------------------------------------------------------------
-bin/ja submit --gres=gpu:1 -t 1:00:00 -- \
-    python projects/svreg/plan.py --config-name=paper/plan_umaze \
-    seed=100 max_replans=2 \
-    "+run=$PWD/outputs/smoke/umaze_pvreg" \
-    'ckpt_path=${run}/checkpoints/model_latest.pt' \
-    'hydra.run.dir=${run}/plan_umaze/seed${seed}' \
-    dataset._target_=jepa_agent.data.envs.point_maze.load_point_maze_packed_planning \
-    dataset.data_path=hf://jepa-agent/svreg_point_maze_umaze_5k@0cd03cef8392c09344b862541e2fdd88d7400e35 \
-    wandb.name=smoke/plan_umaze_pvreg wandb.mode=online wandb.entity=null wandb.project=pvreg
 
 # ==============================================================================
 # 2. PAPER REPRODUCTION

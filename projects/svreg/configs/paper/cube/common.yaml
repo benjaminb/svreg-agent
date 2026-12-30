@@ -20,10 +20,6 @@ model:
   encoder:
     dim: 384
     gem_p: 3.0
-  objective:
-    losses:
-      variance_floor:
-        slice_seed: 20260909 # the paper's Cube runs
 training:
   batch_size: 64
   mixed_precision: bf16

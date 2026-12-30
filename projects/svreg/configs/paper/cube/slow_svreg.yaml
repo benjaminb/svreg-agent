@@ -16,5 +16,6 @@ model:
       variance_floor:
         weight: 30.0
         slow_weight: 0.0333333333333 # 1 / lambda
+        slice_seed: 20260909 # the paper's Cube runs
 training:
   encoder_lr: 1e-4

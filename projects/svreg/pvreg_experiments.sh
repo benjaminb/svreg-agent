@@ -25,6 +25,12 @@
 # Every training command uses seeds 0 1 2; the paper used six (training.seed=0,1,2,3,4,5
 # in the training command and +train_seed=0,1,2,3,4,5 in the planning command).
 # A training command submitted again resumes from its last checkpoint.
+#
+# Each planning command waits for its training jobs. After submitting a training command,
+# set TRAIN to the number in its "Submitted batch job <number>" line, e.g. TRAIN=28844528,
+# then submit that training's planning command. If a training job fails or is cancelled,
+# the planning jobs never start: cancel them, resubmit the training, set TRAIN again.
+# plan.py also refuses a model_latest.pt whose training has not reached its last step.
 
 echo "pvreg_experiments.sh is a list of commands to copy one at a time; nothing was submitted." >&2
 # shellcheck disable=SC2317
@@ -98,7 +104,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/ego_umaze/svreg_hard/seed{0,1,2}/plan_ego_umaze_hard/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_ego_umaze_hard \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -134,7 +141,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/ego_medium/svreg_hard/seed{0,1,2}/plan_ego_medium_hard/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_ego_medium_hard \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -169,7 +177,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/umaze/svreg/seed{0,1,2}/plan_umaze/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_umaze \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -205,7 +214,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/medium/svreg/seed{0,1,2}/plan_medium/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_medium \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -242,7 +252,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/pusht/svreg/seed{0,1,2}/plan_pusht/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_pusht \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -276,7 +287,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/cube/svreg/seed{0,1,2}/plan_cube/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_cube \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -310,7 +322,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
 # NEEDS       the training command above
 # RESULTS     outputs/svreg/paper/reacher/svreg/seed{0,1,2}/plan_reacher/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_reacher \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -362,7 +375,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
 # RESULTS     outputs/svreg/paper/ego_umaze/pvreg/lr{0.0001,0.0005}_lam{1,10,100}_gap{1,3}/seed0/tune_plan_ego_umaze_hard/seed7/logs.json
 #             table: section 5
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_ego_umaze_hard \
     +lr=0.0001,0.0005 +lam=1,10,100 +gap=1,3 \
     seed=7 \
@@ -402,7 +416,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
 # RESULTS     outputs/svreg/paper/ego_medium/pvreg/lr{0.0001,0.0005}_lam{1,10,100}_gap{1,3}/seed0/tune_plan_ego_medium_hard/seed7/logs.json
 #             table: section 5
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_ego_medium_hard \
     +lr=0.0001,0.0005 +lam=1,10,100 +gap=1,3 \
     seed=7 \
@@ -441,7 +456,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
 # RESULTS     outputs/svreg/paper/umaze/pvreg/lr{0.0001,0.0005}_lam{1,10,100}_gap{1,3}/seed0/tune_plan_umaze/seed7/logs.json
 #             table: section 5
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_umaze \
     +lr=0.0001,0.0005 +lam=1,10,100 +gap=1,3 \
     seed=7 \
@@ -483,7 +499,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
 # RESULTS     outputs/svreg/paper/medium/pvreg/lr{0.0001,0.0005}_lam{1,10,100}_gap{1,3}/seed0/tune_plan_medium/seed7/logs.json
 #             table: section 5
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_medium \
     +lr=0.0001,0.0005 +lam=1,10,100 +gap=1,3 \
     seed=7 \
@@ -525,7 +542,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
 # RESULTS     outputs/svreg/paper/pusht/pvreg/lr{0.0001,0.0005}_lam{1,10,100}_gap{1,3}/seed0/tune_plan_pusht/seed7/logs.json
 #             table: section 5
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_pusht \
     +lr=0.0001,0.0005 +lam=1,10,100 +gap=1,3 \
     seed=7 \
@@ -563,7 +581,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
 # RESULTS     outputs/svreg/paper/cube/pvreg/lr{0.0001,0.0005}_lam{1,10,100}_gap{1,3}/seed0/tune_plan_cube/seed7/logs.json
 #             table: section 5
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_cube \
     +lr=0.0001,0.0005 +lam=1,10,100 +gap=1,3 \
     seed=7 \
@@ -601,7 +620,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
 # RESULTS     outputs/svreg/paper/reacher/pvreg/lr{0.0001,0.0005}_lam{1,10,100}_gap{1,3}/seed0/tune_plan_reacher/seed7/logs.json
 #             table: section 5
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_reacher \
     +lr=0.0001,0.0005 +lam=1,10,100 +gap=1,3 \
     seed=7 \
@@ -647,7 +667,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
 # NEEDS       the training command above for this task
 # RESULTS     outputs/svreg/paper/ego_umaze/pvreg/lr0.0005_lam10_gap3/seed{0,1,2}/plan_ego_umaze_hard/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_ego_umaze_hard \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -687,7 +708,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
 # NEEDS       the training command above for this task
 # RESULTS     outputs/svreg/paper/ego_medium/pvreg/lr0.0005_lam10_gap3/seed{0,1,2}/plan_ego_medium_hard/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_ego_medium_hard \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -726,7 +748,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
 # NEEDS       the training command above for this task
 # RESULTS     outputs/svreg/paper/umaze/pvreg/lr0.0001_lam10_gap3/seed{0,1,2}/plan_umaze/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_umaze \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -766,7 +789,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
 # NEEDS       the training command above for this task
 # RESULTS     outputs/svreg/paper/medium/pvreg/lr0.0001_lam10_gap3/seed{0,1,2}/plan_medium/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_medium \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -807,7 +831,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
 # NEEDS       the training command above for this task
 # RESULTS     outputs/svreg/paper/pusht/pvreg/lr0.0001_lam10_gap3/seed{0,1,2}/plan_pusht/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_pusht \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -845,7 +870,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
 # NEEDS       the training command above for this task
 # RESULTS     outputs/svreg/paper/cube/pvreg/lr0.0001_lam10_gap3/seed{0,1,2}/plan_cube/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_cube \
     +train_seed=0,1,2 \
     seed=100,101,102 \
@@ -883,7 +909,8 @@ bin/ja submit --sweep --gres=gpu:1 -t 12:00:00 -- \
 # NEEDS       the training command above for this task
 # RESULTS     outputs/svreg/paper/reacher/pvreg/lr0.0001_lam10_gap3/seed{0,1,2}/plan_reacher/seed{100,101,102}/logs.json
 # ------------------------------------------------------------------------------
-bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 -- \
+bin/ja submit --sweep --gres=gpu:1 -t 8:00:00 \
+    --dependency="afterok:${TRAIN:?set it to the training job ID}" -- \
     python projects/svreg/plan.py --config-name=paper/plan_reacher \
     +train_seed=0,1,2 \
     seed=100,101,102 \

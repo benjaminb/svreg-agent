@@ -68,7 +68,7 @@ def braces(text):
 @functools.cache
 def expand(command):
     """The python argv of every job a command submits, through the real sweep script."""
-    env = {"PATH": "/usr/bin:/bin", "PWD": "/checkout"}
+    env = {"PATH": "/usr/bin:/bin", "PWD": "/checkout", "TRAIN": "123"}
     stub = 'PWD=/checkout; capture() { printf "%s\\0" "$@"; }\n'
     text = stub + command.replace("bin/ja submit", "capture", 1)
     done = subprocess.run(
@@ -77,6 +77,8 @@ def expand(command):
     argv = done.stdout.split("\0")[:-1]
     options, job = argv[: argv.index("--")], argv[argv.index("--") + 1 :]
     assert "--gres=gpu:1" in options and "-t" in options
+    planning = job[1] == "projects/svreg/plan.py"
+    assert ("--dependency=afterok:123" in options) == planning  # waits for its training
     if "--sweep" not in options:
         return [job]
     sweep = ["bash", str(ROOT / "scripts/slurm/sweep.sh"), *job]

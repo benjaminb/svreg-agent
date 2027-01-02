@@ -16,6 +16,9 @@ results.
 
 ### Fixed
 
+- `projects/svreg/plan.py` refuses a `model_latest.pt` whose training has not reached
+  `training.max_steps`, and the planning commands in `pvreg_experiments.sh` wait for
+  their training jobs.
 - DMC and Meta-World collectors lock their output through staging and conversion to protect running collections and restore old copies left by interrupted replacements (#185).
 - The Cube paper loader accepts frame and frozen-feature cache options, window stride and views for training and cache builds (#186).
 
